@@ -6,13 +6,19 @@ Satu binary Go untuk satu pemilik. Dipasang di VPS yang **berbeda** dari server 
 
 ```
 aveska-watcher serve
+sudo aveska-watcher server token <id> [--name NAMA]   buat atau ganti token VPS; ditampilkan sekali
+sudo aveska-watcher server list
+sudo aveska-watcher server remove <id>
+sudo aveska-watcher doctor
+sudo aveska-watcher test-telegram
 sudo aveska-watcher install --domain watcher.example.com
 sudo aveska-watcher pair            tampilkan kode sekali pakai, berlaku 10 menit
 aveska-watcher devices
 sudo aveska-watcher revoke <id>
-aveska-watcher doctor
 aveska-watcher backup <file>
 ```
+
+Sejak Tahap 3 tersedia `serve`, `server`, `doctor`, dan `test-telegram`. `install`, `pair`, `devices`, `revoke`, dan `backup` belum ada; sampai itu, pasang dengan tangan mengikuti `07-panduan-watcher.md`. `serve` membaca pengaturan dari environment yang diisi systemd; perintah lain membaca `/etc/aveska-watcher/env` langsung, jadi jalankan dengan sudo. Perintah yang menulis database sebagai root mengembalikan pemilik file ke `aveska-watcher`.
 
 ## Komponen
 
@@ -29,6 +35,8 @@ Checker mencatat status HTTP, waktu respons, jenis error (DNS, TLS, timeout, HTT
 Riwayat cek disimpan 30 hari, alert 90 hari.
 
 ## Pemasangan
+
+Langkah lengkap ada di `07-panduan-watcher.md`. Unit systemd dan contoh file env ada di `deploy/`. Ringkasnya:
 
 1. Arahkan subdomain ke VPS watcher.
 2. Pasang Caddy untuk HTTPS otomatis. Buka port 80 dan 443.
@@ -47,8 +55,11 @@ Riwayat cek disimpan 30 hari, alert 90 hari.
    LISTEN=127.0.0.1:8080
    TELEGRAM_BOT_TOKEN=
    TELEGRAM_CHAT_ID=
+   TIMEZONE=Asia/Jakarta
    FCM_PROJECT_ID=
    ```
+
+   `DB` mengganti lokasi database (bawaan `/var/lib/aveska-watcher/watcher.db`). `TELEGRAM_API_URL` hanya untuk tes integrasi.
 
 6. Jalankan `sudo systemctl restart aveska-watcher`, lalu `aveska-watcher doctor`.
 7. Jalankan `sudo aveska-watcher pair` dan masukkan kodenya di aplikasi.

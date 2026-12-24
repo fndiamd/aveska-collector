@@ -14,7 +14,7 @@ sudo aveska key add "ssh-ed25519 ..."
 aveska key list
 sudo aveska key remove <fingerprint>
 sudo aveska watcher add <url> --token-stdin
-aveska watcher list
+sudo aveska watcher list
 sudo aveska watcher remove <url>
 sudo aveska app add <nama> --path <folder> --type laravel|wordpress
 ```
@@ -29,6 +29,7 @@ sudo aveska app add <nama> --path <folder> --type laravel|wordpress
 | `/etc/aveska/config.json` | Service, app, daftar watcher | `root:aveska` 640 |
 | `/opt/aveska/.ssh/authorized_keys` | Key HP | `root:root` 644 |
 | `/var/lib/aveska/metrics.db` | SQLite, mode WAL | `aveska` 600 |
+| `/var/lib/aveska/watchers.json` | Status pengiriman heartbeat | `aveska` 600 |
 
 ## Sumber data
 
@@ -52,8 +53,19 @@ Installer menawarkan service yang ditemukan, seperti nginx, php-fpm, mysql, mari
 `/etc/aveska/config.json`. Field yang tidak dikenal diabaikan, jadi tahap berikutnya bisa menambah `apps` dan `watchers`. Kalau file tidak ada, collector berjalan tanpa service. Nama service yang tidak valid atau dobel membuat `serve` berhenti dengan pesan jelas.
 
 ```json
-{"services": ["nginx", "php8.3-fpm", "mysql"]}
+{
+  "services": ["nginx", "php8.3-fpm", "mysql"],
+  "watchers": [{"url": "https://watcher.example.com", "token": "vps_..."}]
+}
 ```
+
+`watchers` diisi oleh `aveska watcher add`. Alamat wajib `https`, kecuali `http` ke `127.0.0.1` atau `localhost` untuk uji. Karena file ini memuat token, izinnya tetap `root:aveska` 640.
+
+## Heartbeat
+
+Setiap sampel, sebelum ditulis ke SQLite, collector mengirim `heartbeat.json` ke semua watcher. Setiap watcher dikirimi di goroutine sendiri dengan batas 10 detik, jadi watcher yang lambat atau mati tidak menahan sampel maupun watcher lain. Watcher yang masih sibuk dengan heartbeat sebelumnya dilewati satu putaran. Heartbeat tidak diantrekan: yang gagal digantikan heartbeat berikutnya. Redirect tidak diikuti supaya token tidak terkirim ke host lain.
+
+Log hanya ditulis saat pengiriman berubah dari berhasil ke gagal atau sebaliknya. Status tiap watcher (waktu berhasil terakhir dan error terakhir, tanpa token) ditulis ke `/var/lib/aveska/watchers.json` dan dibaca `doctor`. Daftar watcher dibaca saat start; `watcher add` dan `watcher remove` menjalankan ulang collector.
 
 Service yang tidak dikenal systemd dilaporkan `active: false`. Kalau `systemctl` gagal atau melewati batas 5 detik, `active` bernilai `null`.
 

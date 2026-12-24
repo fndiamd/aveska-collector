@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fndiamd/aveska-collector/internal/contract"
 	"github.com/fndiamd/aveska-collector/internal/contracttest"
 	"github.com/fndiamd/aveska-collector/internal/procfs"
 	"github.com/fndiamd/aveska-collector/internal/store"
@@ -169,6 +170,22 @@ func TestTickKeepsRunningWhenStoreFails(t *testing.T) {
 	srv.Tick(context.Background())
 	if len(fs.saved) != 1 || opens != 2 {
 		t.Errorf("saved = %d, opens = %d", len(fs.saved), opens)
+	}
+}
+
+func TestHeartbeatSentEvenWhenStoreFails(t *testing.T) {
+	var got []int64
+	srv := NewServer(Config{
+		Open: func(context.Context) (Saver, error) { return nil, errors.New("disk full") },
+		Now:  (&clock{time.Unix(1_800_000_000, 0)}).now,
+		Log:  quiet,
+		Heartbeat: func(_ context.Context, snap contract.Snapshot) {
+			got = append(got, snap.SampledAt)
+		},
+	}, NewSampler(fixtureSources(t), quiet))
+	srv.Tick(context.Background())
+	if len(got) != 1 || got[0] != 1_800_000_000 {
+		t.Errorf("heartbeats = %v", got)
 	}
 }
 

@@ -56,6 +56,12 @@ Semua lewat HTTPS dengan `Authorization: Bearer <token>`.
 
 Setiap event punya `id` unik. Watcher mengabaikan `id` yang sudah diterima, jadi collector aman mengirim ulang.
 
+Token VPS berbentuk `vps_` diikuti 43 karakter base64url (256 bit acak). Watcher hanya menyimpan hash SHA-256-nya. VPS pengirim ditentukan dari token, bukan dari isi permintaan, jadi token VPS A tidak bisa mengirim data untuk VPS B. Sampai API HP ada (Tahap 4), token dibuat dengan `sudo aveska-watcher server token <id>`.
+
+- `POST /v1/heartbeat` menjawab `204` tanpa isi. Isi dibatasi 256 KB.
+- Watcher memakai waktu terimanya sendiri untuk menilai VPS mati, bukan `sampledAt`. Heartbeat yang terlambat atau dobel tetap menandai VPS hidup, tetapi nilainya hanya dipakai kalau `sampledAt` lebih baru dari yang tersimpan.
+- Gagal dijawab dengan JSON yang sama seperti error query: `{"v": 1, "error": {"code": "...", "message": "..."}}`. Kode: `unauthorized` (401, token tidak ada, salah, atau dicabut), `invalid_argument` (400, bukan JSON, `v` bukan 1, `sampledAt` kosong, atau persen di luar 0-100), `too_large` (413), `not_found` (404), `unavailable` (503).
+
 ### Token HP
 
 | Endpoint | Fungsi |
@@ -99,10 +105,13 @@ Batas RAM dan disk bisa diubah di aplikasi. Lonjakan trafik baru dinilai setelah
 
 `pending` → `firing` → `resolved`
 
-- Satu alert aktif per aturan dan target. Pengingat paling cepat 30 menit sekali.
+- Satu alert aktif per aturan dan target. Hanya alert `critical` yang diingatkan ulang, tiap 30 menit selama masih `firing` dan tidak di-mute. Alert lain dikirim sekali.
+- `pending` hanya dipakai aturan yang punya durasi, seperti RAM 5 menit. Kalau nilainya turun sebelum durasi habis, alert `pending` dihapus tanpa jejak. Aturan tanpa durasi langsung `firing`.
 - Kirim satu pesan saat pulih. Untuk RAM dan disk, pulih setelah turun 5 poin di bawah batas supaya tidak berulang.
 - Kalau VPS mati, app di VPS itu digabung ke alert VPS.
-- Setelah watcher menyala, tunggu 3 menit sebelum menilai VPS mati.
+- Setelah watcher menyala, tunggu 3 menit sebelum menilai VPS mati dan sebelum mengirim pengingat. Alert dan antrean pesan tersimpan di SQLite, jadi restart tidak mengirim ulang pesan lama.
+- VPS yang belum pernah mengirim heartbeat belum dinilai.
+- Pesan yang gagal dikirim diulang berurutan dengan jeda 30 detik yang berlipat dua sampai 30 menit, lalu dibuang setelah 24 jam.
 - Kalau semua cek URL gagal bersamaan, cek dulu koneksi watcher sendiri.
 
 ### Jam tenang

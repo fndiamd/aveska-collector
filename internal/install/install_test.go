@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fndiamd/aveska-collector/internal/config"
+	"github.com/fndiamd/aveska-collector/internal/heartbeat"
 	"github.com/fndiamd/aveska-collector/internal/sshkey"
 	"github.com/fndiamd/aveska-collector/internal/store"
 )
@@ -410,7 +412,7 @@ func TestReinstallKeepsKeysAndDataAndRestartsOnNewBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.setFile(store.DefaultPath, "data")
-	cfg := `{"services": ["nginx"], "watchers": [{"url": "https://w.example"}]}` + "\n"
+	cfg := `{"services": ["nginx"], "watchers": [{"url": "https://w.example", "token": "vps_0123456789abcdefghij"}]}` + "\n"
 	f.setFile(ConfigPath, cfg)
 	f.setFile("build/aveska", "binary-v2")
 	f.calls = nil
@@ -846,5 +848,147 @@ func TestDiscoverServices(t *testing.T) {
 	sort.Strings(got)
 	if strings.Join(got, ",") != "mysql,nginx,php8.3-fpm" {
 		t.Fatalf("got %v", got)
+	}
+}
+
+const (
+	tokA = "vps_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	tokB = "vps_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
+func TestWatcherCommands(t *testing.T) {
+	f := newFake(t)
+	ctx := context.Background()
+	if err := f.WatcherAdd(ctx, "https://w1.example.com", tokA, false); err == nil {
+		t.Fatal("add before install must fail")
+	}
+	mustInstall(t, f, InstallOptions{Key: newKey(t, "a"), Services: []string{"nginx"}, ServicesSet: true})
+	f.calls = nil
+
+	// Dry run changes nothing.
+	before := f.file(ConfigPath)
+	if err := f.WatcherAdd(ctx, "https://w1.example.com/", tokA, true); err != nil {
+		t.Fatal(err)
+	}
+	if f.file(ConfigPath) != before || len(f.calls) != 0 {
+		t.Fatal("dry run changed something")
+	}
+
+	if err := f.WatcherAdd(ctx, "https://W1.example.com/", tokA, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.WatcherAdd(ctx, "https://w2.example.com", tokB, false); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(f.P(ConfigPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Watchers) != 2 || cfg.Watchers[0].URL != "https://w1.example.com" || cfg.Watchers[1].Token != tokB {
+		t.Fatalf("watchers = %+v", cfg.Watchers)
+	}
+	if len(cfg.Services) != 1 || cfg.Services[0] != "nginx" {
+		t.Fatalf("services lost: %+v", cfg.Services)
+	}
+	if st, _ := os.Stat(f.P(ConfigPath)); st.Mode().Perm() != 0o640 {
+		t.Errorf("config mode = %o", st.Mode().Perm())
+	}
+	if len(f.calls) != 2 || f.calls[0] != "systemctl restart aveska.service" {
+		t.Fatalf("calls = %q", f.calls)
+	}
+
+	// Same token again: nothing changes, no restart.
+	f.calls = nil
+	f.out.Reset()
+	if err := f.WatcherAdd(ctx, "https://w1.example.com", tokA, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.calls) != 0 || !strings.Contains(f.out.String(), "sudah terdaftar") {
+		t.Fatalf("calls = %q out = %s", f.calls, f.out)
+	}
+	// A new token replaces the old one.
+	if err := f.WatcherAdd(ctx, "https://w1.example.com", tokB, false); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ = config.Load(f.P(ConfigPath))
+	if len(cfg.Watchers) != 2 || cfg.Watchers[0].Token != tokB {
+		t.Fatalf("token not replaced: %+v", cfg.Watchers)
+	}
+
+	f.out.Reset()
+	if err := f.WatcherList(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(f.out.String(), "vps_") || !strings.Contains(f.out.String(), "https://w2.example.com  belum ada heartbeat") {
+		t.Fatalf("list = %s", f.out)
+	}
+
+	if err := f.WatcherRemove(ctx, "https://w3.example.com", false); err == nil {
+		t.Fatal("removing an unknown watcher must fail")
+	}
+	if err := f.WatcherRemove(ctx, "https://w1.example.com", false); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ = config.Load(f.P(ConfigPath))
+	if len(cfg.Watchers) != 1 || cfg.Watchers[0].URL != "https://w2.example.com" {
+		t.Fatalf("after remove = %+v", cfg.Watchers)
+	}
+
+	for _, bad := range [][2]string{{"http://w.example.com", tokA}, {"https://w.example.com", "short"}} {
+		if err := f.WatcherAdd(ctx, bad[0], bad[1], false); err == nil {
+			t.Errorf("WatcherAdd(%q, %q) accepted", bad[0], bad[1])
+		}
+	}
+	f.Euid = 1000
+	if err := f.WatcherAdd(ctx, "https://w4.example.com", tokA, false); err == nil || !strings.Contains(err.Error(), "root") {
+		t.Errorf("non-root err = %v", err)
+	}
+}
+
+func TestReinstallKeepsWatchers(t *testing.T) {
+	f := newFake(t)
+	mustInstall(t, f, InstallOptions{Key: newKey(t, "a"), Services: []string{"nginx"}, ServicesSet: true})
+	if err := f.WatcherAdd(context.Background(), "https://w1.example.com", tokA, false); err != nil {
+		t.Fatal(err)
+	}
+	mustInstall(t, f, InstallOptions{Services: []string{"mysql"}, ServicesSet: true})
+	cfg, err := config.Load(f.P(ConfigPath))
+	if err != nil || len(cfg.Watchers) != 1 || cfg.Services[0] != "mysql" {
+		t.Fatalf("cfg = %+v, err = %v", cfg, err)
+	}
+}
+
+func TestDoctorReportsWatcherDelivery(t *testing.T) {
+	f := newFake(t)
+	ctx := context.Background()
+	mustInstall(t, f, InstallOptions{Key: newKey(t, "a"), ServicesSet: true})
+	for _, w := range []string{"https://ok.example.com", "https://bad.example.com", "https://old.example.com", "https://new.example.com"} {
+		if err := f.WatcherAdd(ctx, w, tokA, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.MkdirAll(f.P(StateDir), 0o700)
+	now := time.Unix(1_800_000_000, 0)
+	f.Now = func() time.Time { return now }
+	err := heartbeat.WriteStatus(f.P(WatcherStatusPath), heartbeat.StatusReport{UpdatedAt: now.Unix(), Watchers: []heartbeat.Status{
+		{URL: "https://ok.example.com", LastOKAt: now.Unix() - 40},
+		{URL: "https://bad.example.com", LastOKAt: now.Unix() - 600, LastErrorAt: now.Unix() - 20, LastError: "HTTP 401: token salah"},
+		{URL: "https://old.example.com", LastOKAt: now.Unix() - 600},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.out.Reset()
+	f.Doctor(ctx)
+	out := f.out.String()
+	for _, want := range []string{
+		"[OK] watcher https://ok.example.com: heartbeat terakhir diterima 40s lalu",
+		"[GAGAL] watcher https://bad.example.com: gagal 20s lalu: HTTP 401: token salah",
+		"[GAGAL] watcher https://old.example.com: heartbeat terakhir diterima 10m0s lalu",
+		"[PERINGATAN] watcher https://new.example.com: belum ada heartbeat",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("doctor lacks %q:\n%s", want, out)
+		}
 	}
 }

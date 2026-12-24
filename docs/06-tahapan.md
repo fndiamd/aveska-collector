@@ -88,10 +88,12 @@ pengiriman heartbeat ke beberapa watcher. Pakai jam palsu dalam tes.
 Buat panduan pemasangan dengan Caddy.
 ```
 
-- [ ] Matikan collector: satu alert setelah sekitar 3 menit, satu pesan saat pulih
-- [ ] Restart watcher tidak membuat alert palsu
-- [ ] Dua watcher menerima heartbeat dari VPS yang sama
-- [ ] Token tersimpan sebagai hash
+- [x] Matikan collector: satu alert setelah sekitar 3 menit, satu pesan saat pulih
+- [x] Restart watcher tidak membuat alert palsu
+- [x] Dua watcher menerima heartbeat dari VPS yang sama
+- [x] Token tersimpan sebagai hash
+
+Keempatnya dibuktikan oleh `test/integration/watcher.sh` (job `watcher-integration` di CI): collector dan dua watcher di satu container Ubuntu 24.04 bersystemd, Telegram diganti server palsu. Alert masuk 191 detik setelah collector dihentikan, satu per watcher, dan satu pesan pulih saat dinyalakan. Restart satu watcher dan `kill -9` watcher lain tidak mengirim pesan apa pun selama 230 detik berikutnya. Token tidak ditemukan dalam bentuk asli di file database. Transisi alert, jeda awal, heartbeat terlambat atau dobel, dan jam VPS yang salah diuji dengan jam palsu di `internal/watcher/alerting`. Uji dengan Telegram dan domain asli belum dilakukan. `install`, `pair`, dan pengawasan watcher sendiri masuk Tahap 4.
 
 ## Tahap 4: Uptime dan aturan
 

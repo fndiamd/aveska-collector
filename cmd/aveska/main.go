@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/fndiamd/aveska-collector/internal/buildinfo"
 	"github.com/fndiamd/aveska-collector/internal/collector"
 	"github.com/fndiamd/aveska-collector/internal/config"
+	"github.com/fndiamd/aveska-collector/internal/contract"
+	"github.com/fndiamd/aveska-collector/internal/heartbeat"
 	"github.com/fndiamd/aveska-collector/internal/query"
 	"github.com/fndiamd/aveska-collector/internal/store"
 )
@@ -29,6 +32,9 @@ const usage = `pemakaian:
   sudo aveska key add "ssh-ed25519 ..." [--dry-run]
   aveska key list
   sudo aveska key remove <fingerprint> [--dry-run]
+  sudo aveska watcher add <url> --token-stdin [--dry-run]
+  sudo aveska watcher list
+  sudo aveska watcher remove <url> [--dry-run]
   aveska version`
 
 func main() {
@@ -62,6 +68,8 @@ func run(args []string, env lookupEnv, stdout, stderr io.Writer) int {
 		return runUninstall(args[1:], stdout, stderr)
 	case "key":
 		return runKey(args[1:], stdout, stderr)
+	case "watcher":
+		return runWatcher(args[1:], stdout, stderr)
 	case "doctor":
 		return runDoctor(args[1:], stdout, stderr)
 	}
@@ -90,15 +98,27 @@ func serve(args []string, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	hb := heartbeat.New(cfg.Watchers, nil, log)
 	srv := collector.NewServer(collector.Config{
 		Interval: *interval,
 		Open: func(ctx context.Context) (collector.Saver, error) {
 			return store.Open(ctx, *dbPath)
 		},
 		Log: log,
+		Heartbeat: func(ctx context.Context, snap contract.Snapshot) {
+			// The status of the previous round, for doctor.
+			if len(cfg.Watchers) > 0 {
+				if err := heartbeat.WriteStatus(filepath.Join(filepath.Dir(*dbPath), heartbeat.StatusFile), hb.Status()); err != nil {
+					log.Warn("write watcher status", "err", err)
+				}
+			}
+			hb.Send(ctx, contract.HeartbeatFrom(snap))
+		},
 	}, collector.NewSampler(collector.DefaultSources(cfg.Services), log))
-	log.Info("collector started", "version", buildinfo.Version, "db", *dbPath, "services", len(cfg.Services))
-	if err := srv.Run(ctx); err != nil {
+	log.Info("collector started", "version", buildinfo.Version, "db", *dbPath, "services", len(cfg.Services), "watchers", len(cfg.Watchers))
+	err = srv.Run(ctx)
+	hb.Wait()
+	if err != nil {
 		log.Error("serve", "err", err)
 		return 1
 	}

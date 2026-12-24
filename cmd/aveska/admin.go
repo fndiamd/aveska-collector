@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -155,4 +157,68 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func runWatcher(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("watcher", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dryRun := fs.Bool("dry-run", false, "tampilkan perubahan tanpa menulis file")
+	tokenStdin := fs.Bool("token-stdin", false, "baca token VPS dari stdin, supaya tidak tersimpan di riwayat shell")
+	pos, err := parseMixed(fs, args)
+	if err != nil || len(pos) == 0 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	var do func(context.Context, *install.Host) error
+	switch {
+	case pos[0] == "add" && len(pos) == 2:
+		if !*tokenStdin {
+			fmt.Fprintln(stderr, "aveska: --token-stdin wajib; contoh: sudo aveska watcher add https://watcher.example.com --token-stdin")
+			return 2
+		}
+		token, err := readToken(stdin, stderr)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		do = func(ctx context.Context, h *install.Host) error { return h.WatcherAdd(ctx, pos[1], token, *dryRun) }
+	case pos[0] == "list" && len(pos) == 1 && !*dryRun && !*tokenStdin:
+		do = func(_ context.Context, h *install.Host) error { return h.WatcherList() }
+	case pos[0] == "remove" && len(pos) == 2 && !*tokenStdin:
+		do = func(ctx context.Context, h *install.Host) error { return h.WatcherRemove(ctx, pos[1], *dryRun) }
+	default:
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	h, err := newHost(stdout)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	ctx, stop := adminContext()
+	defer stop()
+	if err := do(ctx, h); err != nil {
+		return fail(stderr, err)
+	}
+	return 0
+}
+
+// stdin is replaced in tests.
+var stdin io.Reader = os.Stdin
+
+// readToken reads one line from r. On a terminal it asks for the token
+// first; the token is never echoed back.
+func readToken(r io.Reader, prompt io.Writer) (string, error) {
+	if f, ok := r.(*os.File); ok {
+		if st, err := f.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
+			fmt.Fprint(prompt, "Tempel token VPS dari watcher, lalu tekan Enter: ")
+		}
+	}
+	line, err := bufio.NewReader(io.LimitReader(r, 4096)).ReadString('\n')
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return "", errors.New("token kosong; kirim lewat stdin, misalnya: sudo aveska watcher add <url> --token-stdin < token.txt")
+	}
+	return line, nil
 }

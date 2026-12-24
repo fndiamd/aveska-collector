@@ -1,0 +1,28 @@
+[Unit]
+Description=aveska watcher
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aveska-watcher
+Group=aveska-watcher
+EnvironmentFile=/etc/aveska-watcher/env
+ExecStart=/usr/local/bin/aveska-watcher serve
+Restart=always
+RestartSec=5
+StateDirectory=aveska-watcher
+StateDirectoryMode=0700
+MemoryAccounting=yes
+CPUAccounting=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

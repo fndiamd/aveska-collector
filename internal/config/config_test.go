@@ -42,3 +42,57 @@ func TestLoadFile(t *testing.T) {
 		t.Errorf("c = %+v, err = %v", c, err)
 	}
 }
+
+const tok = "vps_abcdefghijklmnopqrstuvwxyz012345"
+
+func TestParseWatchers(t *testing.T) {
+	c, err := Parse(strings.NewReader(`{"watchers":[
+		{"url":"https://watcher.example.com","token":"` + tok + `"},
+		{"url":"http://127.0.0.1:8080","token":"` + tok + `"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Watchers) != 2 || c.Watchers[0].Token != tok {
+		t.Errorf("watchers = %+v", c.Watchers)
+	}
+}
+
+func TestParseRejectsBadWatchers(t *testing.T) {
+	for _, w := range []string{
+		`{"url":"http://watcher.example.com","token":"` + tok + `"}`,
+		`{"url":"https://watcher.example.com/","token":"` + tok + `"}`,
+		`{"url":"https://watcher.example.com","token":"short"}`,
+		`{"url":"https://watcher.example.com","token":"bad token with spaces 123"}`,
+		`{"url":"ftp://watcher.example.com","token":"` + tok + `"}`,
+		`{"url":"https://a.example.com","token":"` + tok + `"},{"url":"https://a.example.com","token":"` + tok + `"}`,
+	} {
+		if _, err := Parse(strings.NewReader(`{"watchers":[` + w + `]}`)); err == nil {
+			t.Errorf("Parse(%s) err = nil", w)
+		}
+	}
+}
+
+func TestNormalizeWatcherURL(t *testing.T) {
+	good := map[string]string{
+		"https://Watcher.Example.com/":    "https://watcher.example.com",
+		"https://w.example.com/aveska//":  "https://w.example.com/aveska",
+		"http://localhost:8080":           "http://localhost:8080",
+		"http://[::1]:8080":               "http://[::1]:8080",
+		"https://100.64.0.1:8443":         "https://100.64.0.1:8443",
+		"https://watcher.example.com:443": "https://watcher.example.com:443",
+	}
+	for in, want := range good {
+		got, err := NormalizeWatcherURL(in)
+		if err != nil || got != want {
+			t.Errorf("NormalizeWatcherURL(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{
+		"", "watcher.example.com", "http://10.0.0.5:8080", "https://user:pw@w.example.com",
+		"https://w.example.com/?a=1", "https://w.example.com/#x", "https:// w.example.com", "https://w.example.com\n",
+	} {
+		if got, err := NormalizeWatcherURL(in); err == nil {
+			t.Errorf("NormalizeWatcherURL(%q) = %q, want error", in, got)
+		}
+	}
+}

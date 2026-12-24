@@ -78,7 +78,7 @@ func (h *Host) Checks(ctx context.Context) []Check {
 	for _, n := range h.sshdNotes() {
 		add(Warn, "%s", n)
 	}
-	add(OK, "pengiriman ke watcher belum ada di versi ini")
+	h.checkWatchers(add)
 	return cs
 }
 
