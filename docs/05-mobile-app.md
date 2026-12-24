@@ -103,12 +103,23 @@ Font Figtree dibundel sebagai aset. Pakai gaya desainnya saja; jangan memakai lo
 - Default dibuat di HP. Buat Ed25519, simpan private key di penyimpanan aman, dan tampilkan hanya public key.
 - Impor dari PC menerima file OpenSSH, termasuk yang memakai passphrase. Hapus salinan sementara setelah selesai.
 - Penggantian key: buat key baru, daftarkan dan tes di setiap VPS, baru hapus key lama. Simpan keduanya selama proses. Ini memperbaiki alur prototipe yang langsung mengganti key.
+  - Key baru disimpan terpisah sebagai key tertunda. Polling tetap memakai key lama.
+  - Tes per VPS membuka koneksi sendiri dengan key baru, menjalankan `version`, dan tetap mencocokkan host key yang dipin.
+  - Hasil tes disimpan per sidik jari key baru. Tombol "Pakai key baru" aktif setelah semua VPS lolos.
+  - Setelah berpindah, aplikasi menampilkan `sudo aveska key remove <sidik jari key lama>`.
 - Android: kecualikan penyimpanan key dari backup otomatis.
 - Tes keabsahan public key hasil aplikasi dengan `ssh-keygen -l -f`.
 
+## Kunci biometrik
+
+- Mati secara default. Menyalakannya meminta satu kali buka kunci yang berhasil.
+- Diminta saat aplikasi dibuka dan saat kembali setelah minimal 30 detik di belakang, supaya membagikan perintah tidak mengunci aplikasi.
+- Sidik jari, wajah, atau kunci layar HP diterima. Kalau HP tidak lagi punya kunci layar, kunci biometrik dimatikan supaya pemilik tidak terkunci.
+
 ## Data lokal dan watcher
 
-- Workspace, VPS, app, dan host key disimpan di database lokal.
+- Workspace, VPS, app, host key, pengaturan HP, dan hasil tes penggantian key disimpan di database lokal (drift). Private key hanya di penyimpanan aman HP.
+- Konfigurasi dan host key versi Tahap 6 (file JSON dan penyimpanan aman) dipindah ke database saat aplikasi pertama dibuka.
 - Dengan watcher, konfigurasi selain host key dan private key disinkronkan lewat `PUT /v1/config`. Saat ganti HP, pulihkan konfigurasi lalu daftarkan key baru.
 - Status di kartu: data SSH untuk VPS yang terjangkau, watcher untuk uptime dan kondisi terakhir VPS yang mati.
 - Menghapus VPS dari aplikasi tidak menghapus collector di server.

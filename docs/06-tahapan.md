@@ -159,8 +159,10 @@ serta kunci biometrik. Buktikan public key hasil aplikasi diterima OpenSSH.
 
 - [ ] VPS baru bisa ditambahkan dari awal hanya dengan aplikasi dan terminal
 - [ ] Jalur "collector sudah ada" berhasil dengan HP kedua
-- [ ] Private key tidak muncul di log, backup, atau tangkapan data watcher
-- [ ] Penggantian key tidak memutus akses
+- [x] Private key tidak muncul di log, backup, atau tangkapan data watcher
+- [x] Penggantian key tidak memutus akses
+
+Dibuktikan di repo aveska. `test/security/private_key_test.dart`: file database tidak memuat bagian apa pun dari private key, termasuk saat penggantian key berjalan; isi `PUT /v1/config` tidak memuat key atau sidik jari; kode aplikasi tidak menulis log; Android mengecualikan data aplikasi dari backup dan pemindahan perangkat. Job `sshd` di CI (`test/integration/sshd_test.dart`, OpenSSH dan collector rilis v0.2.0): key buatan aplikasi dibaca `ssh-keygen -l` dan `ssh-keygen -y` dengan hasil yang sama, didaftarkan lewat `aveska key add`, lalu dipakai login. Penggantian key diuji penuh: key baru ditolak sebelum didaftarkan sementara pembacaan tetap jalan dengan key lama, lolos setelah didaftarkan, lalu key lama dihapus dengan `aveska key remove` dan tidak bisa login lagi, tanpa ada pembacaan yang gagal. Jalur HP kedua disimulasikan dengan key kedua yang didaftarkan lewat `aveska key add` sementara key pertama tetap membaca. Kedua kriteria yang belum dicentang menunggu uji di VPS dan HP sungguhan (`08-tugas-pemilik.md`).
 
 ## Tahap 8: Watcher di aplikasi dan push
 

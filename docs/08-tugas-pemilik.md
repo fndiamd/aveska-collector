@@ -27,12 +27,15 @@ Bisa disiapkan kapan saja sebelum uji akhir.
 | 4 | `curl https://<P3>/healthz` dari laptop | Jawaban `ok` |
 | 6 | Impor key HP, tambahkan P1 lewat IP publik di aplikasi | Tangkapan layar data VPS di HP |
 | 6 | Tambahkan P1 lewat IP Tailscale (butuh P6) | Tangkapan layar data VPS di HP |
+| 7 | Pasang APK baru di P5 (data Tahap 6 ikut pindah). Dari HP kosong atau VPS kedua: buat key di HP, ikuti wizard Tambah VPS sampai tersimpan, hanya dengan aplikasi dan terminal | Tangkapan layar data VPS di HP |
+| 7 | Di HP kedua (atau HP yang sama setelah instal ulang), pilih "Collector sudah ada" untuk P1, jalankan `sudo aveska key add "..."` | Tangkapan layar data VPS di HP kedua dan output `aveska key list` |
+| 7 | Ganti key di Setelan: daftarkan key baru di setiap VPS, tes, pakai, lalu jalankan `sudo aveska key remove ...` | Konfirmasi data tetap tampil sepanjang proses |
+| 7 | Nyalakan Kunci biometrik, tutup aplikasi lebih dari 30 detik, buka lagi | Konfirmasi aplikasi meminta sidik jari atau kunci layar |
 
 ## Tahap berikutnya
 
 Diisi saat tahapnya selesai. Yang sudah diketahui dari `06-tahapan.md`:
 
-- Tahap 7: tambah VPS dari awal hanya dengan aplikasi dan terminal; jalur "collector sudah ada" dengan HP kedua.
 - Tahap 8: langkah Firebase (P7); push masuk saat aplikasi ditutup.
 - Tahap 10: berjalan seminggu di VPS sendiri; rekan memasang dari panduan; keystore APK dicadangkan di tempat aman; baru setelah itu server client, dengan izin.
 
