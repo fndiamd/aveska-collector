@@ -33,6 +33,7 @@ docs/                rancangan
 - Jangan menjalankan installer di laptop ini. Pakai container atau VPS percobaan.
 - Jangan menyentuh konfigurasi SSH atau firewall server tanpa persetujuan eksplisit.
 - Kode dan nama variabel dalam bahasa Inggris. Teks aplikasi dalam bahasa Indonesia.
+- Pesan commit dan deskripsi PR tidak boleh memuat baris `Co-Authored-By` atau atribusi Claude/AI lainnya.
 
 ## Go
 
