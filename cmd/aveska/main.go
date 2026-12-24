@@ -2,25 +2,120 @@
 package main
 
 import (
+	"context"
+	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
 
 	"github.com/fndiamd/aveska-collector/internal/buildinfo"
+	"github.com/fndiamd/aveska-collector/internal/collector"
+	"github.com/fndiamd/aveska-collector/internal/config"
+	"github.com/fndiamd/aveska-collector/internal/query"
+	"github.com/fndiamd/aveska-collector/internal/store"
 )
 
+const usage = `pemakaian:
+  aveska serve [--db PATH] [--config PATH]
+  aveska query [--db PATH] [snapshot | history <metric> <range> | errors <app> | version]
+  aveska version`
+
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && args[0] == "version" {
+type lookupEnv func(string) (string, bool)
+
+func run(args []string, env lookupEnv, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	switch args[0] {
+	case "version":
+		if len(args) != 1 {
+			break
+		}
 		v := buildinfo.CollectorVersion{V: buildinfo.ContractVersion, Collector: buildinfo.Version}
 		if err := buildinfo.WriteJSON(stdout, v); err != nil {
 			return 1
 		}
 		return 0
+	case "serve":
+		return serve(args[1:], stderr)
+	case "query":
+		return runQuery(args[1:], env, stdout, stderr)
 	}
-	fmt.Fprintln(stderr, "pemakaian: aveska version")
+	fmt.Fprintln(stderr, usage)
 	return 2
+}
+
+func serve(args []string, stderr io.Writer) int {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dbPath := fs.String("db", store.DefaultPath, "file database SQLite")
+	cfgPath := fs.String("config", config.DefaultPath, "file konfigurasi")
+	interval := fs.Duration("interval", 60*time.Second, "jarak antar sampel")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		return 2
+	}
+	if *interval < time.Second {
+		fmt.Fprintln(stderr, "--interval minimal 1s")
+		return 2
+	}
+	log := slog.New(slog.NewTextHandler(stderr, nil))
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		log.Error("load config", "path", *cfgPath, "err", err)
+		return 1
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	srv := collector.NewServer(collector.Config{
+		Interval: *interval,
+		Open: func(ctx context.Context) (collector.Saver, error) {
+			return store.Open(ctx, *dbPath)
+		},
+		Log: log,
+	}, collector.NewSampler(collector.DefaultSources(cfg.Services), log))
+	log.Info("collector started", "version", buildinfo.Version, "db", *dbPath, "services", len(cfg.Services))
+	if err := srv.Run(ctx); err != nil {
+		log.Error("serve", "err", err)
+		return 1
+	}
+	log.Info("collector stopped")
+	return 0
+}
+
+// runQuery answers one command. Over SSH the forced command is
+// "aveska query" and the requested command arrives in SSH_ORIGINAL_COMMAND;
+// locally the command can be given as arguments.
+func runQuery(args []string, env lookupEnv, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("query", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dbPath := fs.String("db", store.DefaultPath, "file database SQLite")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	line := strings.Join(fs.Args(), " ")
+	if orig, ok := env("SSH_ORIGINAL_COMMAND"); ok {
+		if fs.NArg() != 0 {
+			fmt.Fprintln(stderr, "argumen tidak boleh dipakai bersama SSH_ORIGINAL_COMMAND")
+			return 2
+		}
+		line = orig
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return query.Run(ctx, query.Env{
+		Open: func(ctx context.Context) (query.Reader, error) {
+			return store.OpenReadOnly(ctx, *dbPath)
+		},
+		Now: time.Now,
+	}, line, stdout)
 }

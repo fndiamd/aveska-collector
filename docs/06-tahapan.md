@@ -54,10 +54,10 @@ Belum ada installer, watcher, atau pembaca log. Isi bagian yang belum ada
 dengan null atau daftar kosong sesuai kontrak.
 ```
 
-- [ ] `snapshot` dan `history` sesuai kontrak
-- [ ] Query di luar daftar ditolak
-- [ ] Angka RAM dan disk sebanding dengan `free` dan `df`
-- [ ] Data lama terhapus dan database terkunci tidak mematikan proses
+- [x] `snapshot` dan `history` sesuai kontrak
+- [x] Query di luar daftar ditolak
+- [x] Angka RAM dan disk sebanding dengan `free` dan `df`
+- [x] Data lama terhapus dan database terkunci tidak mematikan proses
 
 ## Tahap 2: Pemasangan aman
 

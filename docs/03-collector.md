@@ -34,9 +34,9 @@ sudo aveska app add <nama> --path <folder> --type laravel|wordpress
 
 | Data | Sumber | Catatan |
 |---|---|---|
-| CPU | `/proc/stat` | Selisih dua sampel; simpan `iowait` dan `steal` |
-| RAM | `/proc/meminfo` | Pakai `MemAvailable`, bukan `MemFree` |
-| Disk | `statfs` | Hitung seperti `df`; sertakan inode |
+| CPU | `/proc/stat` | Selisih dua sampel; `cpu` tidak termasuk idle, `iowait`, dan `steal`, yang dilaporkan sendiri |
+| RAM | `/proc/meminfo` | Pakai `MemAvailable`, bukan `MemFree`; terpakai = total - available, sama dengan `free` |
+| Disk | `statfs` pada `/` | Hitung seperti `df`: persen = terpakai / (terpakai + tersedia); sertakan inode, `null` di btrfs |
 | Jaringan | `/proc/net/dev` | Abaikan `lo`, `veth*`, `docker*`, `br-*`; tangani counter reset |
 | Load, uptime | `/proc/loadavg`, `/proc/uptime` | |
 | Service | `systemctl show` atau D-Bus | Hanya nama di konfigurasi |
@@ -47,9 +47,22 @@ sudo aveska app add <nama> --path <folder> --type laravel|wordpress
 
 Installer menawarkan service yang ditemukan, seperti nginx, php-fpm, mysql, mariadb, redis, dan supervisor. Admin memilih.
 
+## Konfigurasi
+
+`/etc/aveska/config.json`. Field yang tidak dikenal diabaikan, jadi tahap berikutnya bisa menambah `apps` dan `watchers`. Kalau file tidak ada, collector berjalan tanpa service. Nama service yang tidak valid atau dobel membuat `serve` berhenti dengan pesan jelas.
+
+```json
+{"services": ["nginx", "php8.3-fpm", "mysql"]}
+```
+
+Service yang tidak dikenal systemd dilaporkan `active: false`. Kalau `systemctl` gagal atau melewati batas 5 detik, `active` bernilai `null`.
+
 ## Penyimpanan
 
 - Sampel 60 detik disimpan 7 hari, sekitar 10 ribu baris. Hapus data lama sekali per jam.
+- Tabel `samples` menyimpan nilai grafik; tabel `latest` menyimpan JSON snapshot terakhir yang dibaca `query snapshot`. Versi skema ada di `PRAGMA user_version`.
+- `serve` membuka database dengan mode WAL dan `busy_timeout` 5 detik; `query` membukanya hanya-baca dan tidak pernah membuat file baru.
+- Sampel pertama setelah start belum punya CPU dan jaringan, karena keduanya butuh selisih dua sampel.
 - Grafik diringkas menjadi maksimal 288 titik dengan rata-rata dan nilai maksimum, supaya lonjakan tetap terlihat.
 - Antrean event untuk watcher dibatasi jumlahnya dan dikirim ulang dengan jeda yang makin panjang.
 - Kalau disk penuh, kirim heartbeat lebih dulu dan simpan sampel terbaru di memori. Gagal menulis SQLite tidak boleh menghentikan proses.

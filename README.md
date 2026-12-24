@@ -9,7 +9,15 @@ Monitoring VPS dan aplikasi web untuk pemakaian pribadi. Repo ini berisi dua bin
 
 Aplikasi Flutter ada di repo [aveska](https://github.com/fndiamd/aveska). Collector murni monitoring, tanpa AI di VPS.
 
-Status: **Tahap 0**. Kedua binary baru mendukung `version`.
+Status: **Tahap 1**. Collector membaca CPU, RAM, disk, jaringan, load, dan service, menyimpannya di SQLite, dan menjawab `snapshot`, `history`, `errors`, serta `version`. Watcher baru mendukung `version`.
+
+Coba lokal tanpa memasang apa pun:
+
+```
+go run ./cmd/aveska serve --db /tmp/aveska.db --config /tmp/aveska-config.json --interval 5s
+SSH_ORIGINAL_COMMAND=snapshot go run ./cmd/aveska query --db /tmp/aveska.db
+go run ./cmd/aveska query --db /tmp/aveska.db history cpu 1h
+```
 
 ## Isi folder
 

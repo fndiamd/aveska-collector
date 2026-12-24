@@ -21,7 +21,10 @@ Aplikasi menjalankan perintah ini sebagai user `aveska`. Hanya daftar ini yang d
 | `version` | Versi collector dan kontrak | `version.json` |
 
 - `metric`: `cpu`, `ram`, `disk`, `net`
-- `range`: `1h`, `24h`, `7d`
+- `range`: `1h`, `24h`, `7d`, dengan `stepSec` 60, 300, dan 2100 (60, 288, dan 288 titik)
+- `unit`: `percent` untuk `cpu`, `ram`, `disk`; `bytesPerSec` untuk `net`, yaitu jumlah terima dan kirim
+- Titik dimulai di kelipatan `stepSec`. Titik terakhir berisi bucket yang sedang berjalan. Bucket tanpa data tidak dikirim.
+- Persen dibulatkan satu desimal dan bisa tertulis tanpa koma, misalnya `23` atau `0`. Klien membaca semua angka sebagai `num`.
 - `app`: nama dari daftar `apps` di `snapshot`, pola `[a-z0-9-]{1,40}`
 
 Error keluar sebagai JSON di stdout dengan exit code bukan nol:
@@ -31,6 +34,12 @@ Error keluar sebagai JSON di stdout dengan exit code bukan nol:
 ```
 
 Kode: `unknown_command`, `invalid_argument`, `not_found`, `unavailable`.
+
+- `unknown_command`: perintah kosong, tidak ada di daftar, atau kata pertamanya memuat karakter di luar `[a-z0-9-]`.
+- `invalid_argument`: jumlah argumen salah, nilai di luar daftar, atau ada spasi ganda, tab, dan karakter lain.
+- `unavailable`: collector belum menyimpan sampel atau database tidak bisa dibaca.
+
+Sampai pembaca log ada (Tahap 9), `security` berisi `null`, `apps` berupa daftar kosong, dan `errors <app>` menjawab `not_found`.
 
 Polling cukup memakai `snapshot` pada satu koneksi SSH yang tetap terbuka. Data berubah tiap 60 detik, jadi `sampledAt` ditampilkan sebagai waktu data, bukan waktu polling.
 
