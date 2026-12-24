@@ -114,7 +114,7 @@ func TestServeEndToEnd(t *testing.T) {
 	addr := <-addrCh
 
 	env := filepath.Join(dir, "env")
-	os.WriteFile(env, []byte(fmt.Sprintf("LISTEN=%s\nDB=%s\nTELEGRAM_BOT_TOKEN=1:x\nTELEGRAM_CHAT_ID=42\nTELEGRAM_API_URL=%s\n", addr, db, tgSrv.URL)), 0o600)
+	os.WriteFile(env, []byte(fmt.Sprintf("NET_CHECK=off\nLISTEN=%s\nDB=%s\nTELEGRAM_BOT_TOKEN=1:x\nTELEGRAM_CHAT_ID=42\nTELEGRAM_API_URL=%s\n", addr, db, tgSrv.URL)), 0o600)
 
 	code, out, errOut := cli(t, env, "server", "token", "s1", "--name", "db-prod-1")
 	if code != 0 {
@@ -201,7 +201,7 @@ func TestServeEndToEnd(t *testing.T) {
 func TestDoctorFindsProblems(t *testing.T) {
 	dir := t.TempDir()
 	env := filepath.Join(dir, "env")
-	os.WriteFile(env, []byte("LISTEN=127.0.0.1:1\nDB="+filepath.Join(dir, "none.db")+"\n"), 0o644)
+	os.WriteFile(env, []byte("NET_CHECK=off\nLISTEN=127.0.0.1:1\nDB="+filepath.Join(dir, "none.db")+"\n"), 0o644)
 	code, out, _ := cli(t, env, "doctor")
 	if code != 1 {
 		t.Errorf("code = %d", code)

@@ -10,8 +10,14 @@ import (
 	"strings"
 )
 
-// PrefixVPS marks tokens a collector uses for heartbeats.
-const PrefixVPS = "vps_"
+// Token prefixes. The prefix tells which side a token belongs to, so a
+// token of one kind is turned away before any lookup.
+const (
+	// PrefixVPS marks tokens a collector uses for heartbeats.
+	PrefixVPS = "vps_"
+	// PrefixDevice marks tokens of a paired phone.
+	PrefixDevice = "dev_"
+)
 
 // New returns a fresh token with the given prefix.
 func New(prefix string) string {
@@ -19,6 +25,9 @@ func New(prefix string) string {
 	rand.Read(b) // never fails on Linux
 	return prefix + base64.RawURLEncoding.EncodeToString(b)
 }
+
+// HasPrefix reports whether t is a token of the kind marked by prefix.
+func HasPrefix(t, prefix string) bool { return strings.HasPrefix(t, prefix) }
 
 // Hash returns the value stored in the database.
 func Hash(t string) []byte {

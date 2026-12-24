@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Integration test for Tahap 3: a collector and two watchers in one Ubuntu
-# 24.04 container with systemd. Telegram is replaced by a local fake.
-# Proves: heartbeats reach both watchers, a stopped collector raises one
-# alert after about 3 minutes and one recovery message, restarting a watcher
-# raises nothing, and tokens are stored only as hashes.
-# Needs docker. Takes about 12 minutes. Run from CI.
+# Integration test for Tahap 3 and 4: a collector and two watchers in one
+# Ubuntu 24.04 container with systemd. Telegram is replaced by a local fake.
+# Proves: aveska-watcher install works and is safe to repeat, heartbeats
+# reach both watchers, a stopped collector raises one alert after about 3
+# minutes and one recovery message, restarting a watcher raises nothing,
+# tokens are stored only as hashes, a pairing code works once, a stale
+# config revision gets 409, an app is down after 3 failed checks and not 1,
+# phone and VPS tokens are refused on the other side, and a revoked phone
+# token is refused at once.
+# Needs docker and jq. Takes about 15 minutes. Run from CI.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -74,9 +78,8 @@ ssh-keygen -q -t ed25519 -N '' -C hp-tes -f "$WORK/id"
 docker run -d --name "$NAME" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock aveska-it >/dev/null
 wait_systemd
 docker cp "$WORK/aveska" "$NAME:/root/aveska"
-docker cp "$WORK/aveska-watcher" "$NAME:/usr/local/bin/aveska-watcher"
+docker cp "$WORK/aveska-watcher" "$NAME:/root/aveska-watcher"
 docker cp "$WORK/faketelegram" "$NAME:/usr/local/bin/faketelegram"
-docker cp deploy/aveska-watcher.service "$NAME:/etc/systemd/system/aveska-watcher.service"
 pass "container is up"
 
 echo "# collector"
@@ -85,17 +88,20 @@ pass "collector installed"
 
 echo "# two watchers and a fake Telegram"
 c systemd-run --unit=faketelegram --quiet /usr/local/bin/faketelegram --listen 127.0.0.1:9000 --out "$TG_LOG"
-c useradd --system --home-dir /var/lib/aveska-watcher --shell /usr/sbin/nologin aveska-watcher
-c mkdir -p /etc/aveska-watcher
-c_in sh -c 'cat >/etc/aveska-watcher/env && chmod 600 /etc/aveska-watcher/env' <<'EOF'
-LISTEN=127.0.0.1:8081
-TELEGRAM_BOT_TOKEN=123456:fake-token
-TELEGRAM_CHAT_ID=1
-TELEGRAM_API_URL=http://127.0.0.1:9000
-TIMEZONE=Asia/Jakarta
-EOF
-c systemctl daemon-reload
-c systemctl enable --now aveska-watcher
+out=$(c /root/aveska-watcher install --domain watcher.test --dry-run)
+grep -q '\[rencana\]' <<<"$out" || fail "install --dry-run printed no plan"
+if c test -e /etc/aveska-watcher/env; then fail "install --dry-run wrote the env file"; fi
+c /root/aveska-watcher install --domain watcher.test >/dev/null
+c grep -qx 'PUBLIC_URL=https://watcher.test' /etc/aveska-watcher/env || fail "install did not set PUBLIC_URL"
+c sed -i -e 's|^LISTEN=.*|LISTEN=127.0.0.1:8081|' -e 's|^TELEGRAM_BOT_TOKEN=.*|TELEGRAM_BOT_TOKEN=123456:fake-token|' \
+	-e 's|^TELEGRAM_CHAT_ID=.*|TELEGRAM_CHAT_ID=1|' -e 's|^NET_CHECK=.*|NET_CHECK=off|' /etc/aveska-watcher/env
+c sh -c 'echo TELEGRAM_API_URL=http://127.0.0.1:9000 >>/etc/aveska-watcher/env'
+c systemctl restart aveska-watcher
+[ "$(c stat -c '%U:%G %a' /etc/aveska-watcher/env)" = "root:root 600" ] || fail "env owner/mode after install"
+out=$(c /root/aveska-watcher install --domain watcher.test)
+grep -q 'Tidak ada yang berubah' <<<"$out" || fail "repeat install changed something: $out"
+c grep -qx 'TELEGRAM_CHAT_ID=1' /etc/aveska-watcher/env || fail "repeat install lost a setting"
+pass "watcher installed with install --domain; repeat changes nothing"
 # The second watcher stands for another person's watcher: same binary, own
 # database, port, and chat.
 c systemd-run --unit=aveska-watcher2 --quiet -p User=aveska-watcher -p StateDirectory=aveska-watcher2 -p Restart=always -p RestartSec=1 \
@@ -199,5 +205,71 @@ c grep -q 8082 /etc/aveska/config.json && fail "watcher still configured"
 [ "$(c /usr/local/bin/aveska watcher list | wc -l)" -eq 1 ] || fail "watcher list"
 if c /usr/local/bin/aveska watcher list | grep -q vps_; then fail "watcher list shows a token"; fi
 pass "watcher remove and list"
+
+echo "# phone API, URL checks, and tokens"
+# api METHOD PATH TOKEN [BODY] prints the body and, on the last line, the
+# HTTP status.
+api() {
+	local args=(-s -w '\n%{http_code}' -X "$1")
+	[ -n "$3" ] && args+=(-H "Authorization: Bearer $3")
+	[ $# -ge 4 ] && args+=(-H 'Content-Type: application/json' --data-raw "$4")
+	c curl "${args[@]}" "$W1$2"
+}
+code_of() { tail -n1; }
+body_of() { sed '$d'; }
+
+PC=$(w1 pair | sed -n 's/^Kode pairing: \([0-9]\{6\}\)$/\1/p')
+[ "${#PC}" -eq 6 ] || fail "pair printed no code"
+PAIR_BODY="{\"v\":1,\"code\":\"$PC\",\"deviceName\":\"HP uji\"}"
+r=$(api POST /v1/pair "" "$PAIR_BODY")
+PHONE=$(echo "$r" | body_of | jq -r .token)
+[[ "$PHONE" == dev_* ]] || fail "pair: $r"
+r=$(api POST /v1/pair "" "$PAIR_BODY")
+[ "$(echo "$r" | code_of)" = 401 ] || fail "pairing code worked twice: $r"
+pass "pairing code works once"
+
+CONFIG='{"v":1,"revision":0,"timezone":"Asia/Jakarta","quiet":{"enabled":false,"from":"22:00","to":"07:00","workspaceIds":[]},"limits":{"ram":90,"disk":80},
+"workspaces":[{"id":"w1","name":"Uji"}],
+"servers":[{"id":"it-vps","workspaceId":"w1","name":"vps-uji","mode":"ssh","host":"127.0.0.1","port":22,"user":"aveska"}],
+"apps":[{"id":"hidup","workspaceId":"w1","serverId":"it-vps","collectorApp":null,"name":"app-hidup","url":"http://127.0.0.1:8081","healthPath":"/healthz"},
+{"id":"mati","workspaceId":"w1","serverId":null,"collectorApp":null,"name":"app-mati","url":"http://127.0.0.1:9","healthPath":"/"}]}'
+r=$(api PUT /v1/config "$PHONE" "$CONFIG")
+[ "$(echo "$r" | code_of)" = 200 ] || fail "put config: $r"
+saved=$(date +%s)
+r=$(api PUT /v1/config "$PHONE" "$CONFIG")
+[ "$(echo "$r" | code_of)" = 409 ] || fail "stale revision not refused: $r"
+echo "$r" | body_of | jq -e '.revision == 1' >/dev/null || fail "409 without the latest config: $r"
+pass "config saved; a stale revision gets 409 with the latest config"
+
+wait_count 1 "[KRITIS] App app-mati tidak bisa diakses" 1 240
+elapsed=$(($(date +%s) - saved))
+echo "app alert after ${elapsed}s"
+# Checks start within 10 s of the save and repeat every 55-65 s, so one or
+# two failures happen before 100 s and the third after.
+[ "$elapsed" -ge 100 ] || fail "app alert after ${elapsed}s: fired before 3 failed checks"
+sleep 20
+[ "$(count 1 'app-mati')" -eq 1 ] || fail "app alert repeated"
+[ "$(count 1 'app-hidup')" -eq 0 ] || fail "healthy app raised an alert"
+[ "$(count 2 'app-')" -eq 0 ] || fail "the other watcher got an app alert"
+r=$(api GET /v1/state "$PHONE" | body_of)
+echo "$r" | jq -e '(.apps[] | select(.id == "mati") | .status) == "down" and (.apps[] | select(.id == "hidup") | .status) == "ok" and (.apps[] | select(.id == "mati") | .error) == "connect"' >/dev/null || fail "state: $r"
+echo "$r" | jq -e '(.servers[] | select(.id == "it-vps") | .status) != "down"' >/dev/null || fail "state server: $r"
+r=$(api GET "/v1/alerts?limit=5" "$PHONE" | body_of)
+jq -e '.alerts[0].rule == "app_down" and .alerts[0].target.id == "mati"' <<<"$r" >/dev/null || fail "alerts list: $r"
+pass "app down after 3 failed checks (${elapsed}s), not 1"
+
+[ "$(api GET /v1/state "$TOK1" | code_of)" = 401 ] || fail "VPS token read the phone API"
+[ "$(api POST /v1/heartbeat "$PHONE" '{}' | code_of)" = 401 ] || fail "phone token accepted for a heartbeat"
+out=$(w1 revoke d1)
+grep -q dicabut <<<"$out" || fail "revoke: $out"
+[ "$(api GET /v1/state "$PHONE" | code_of)" = 401 ] || fail "revoked phone token still works"
+pass "phone and VPS tokens are refused on the other side; a revoked token at once"
+
+[ "$(c curl -s "$W1/healthz")" = ok ] || fail "healthz"
+out=$(w1 doctor)
+grep -q 'konfigurasi dari aplikasi revisi 1: 1 VPS, 2 app' <<<"$out" || fail "doctor does not see the config: $out"
+w1 backup /root/cadangan.db >/dev/null
+[ "$(c stat -c %a /root/cadangan.db)" = 600 ] || fail "backup mode"
+pass "healthz, doctor, and backup"
 
 echo "all watcher integration checks passed"

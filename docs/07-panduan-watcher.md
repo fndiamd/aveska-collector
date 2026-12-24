@@ -1,6 +1,6 @@
 # Panduan pasang watcher dengan Caddy
 
-Panduan ini memasang `aveska-watcher` di VPS terpisah, memasang HTTPS lewat Caddy, menghubungkan Telegram, lalu mendaftarkan VPS yang dipantau. Perintah `aveska-watcher install` dan `pair` belum ada, jadi pemasangan dilakukan dengan tangan.
+Panduan ini memasang `aveska-watcher` di VPS terpisah, memasang HTTPS lewat Caddy, menghubungkan Telegram, mendaftarkan VPS yang dipantau, menghubungkan HP, dan memasang pengawas untuk watcher itu sendiri.
 
 Butuh:
 
@@ -27,7 +27,7 @@ watcher.example.com {
 
 Muat ulang dengan `sudo systemctl reload caddy`. Caddy mengambil sertifikat HTTPS sendiri setelah DNS mengarah ke VPS ini.
 
-## 3. Binary
+## 3. Binary dan pemasangan
 
 Pakai `amd64` atau `arm64` sesuai VPS (`uname -m`: `x86_64` berarti `amd64`, `aarch64` berarti `arm64`).
 
@@ -37,30 +37,26 @@ ARCH=amd64
 curl -fLO https://github.com/fndiamd/aveska-collector/releases/latest/download/aveska-watcher-linux-$ARCH
 curl -fLO https://github.com/fndiamd/aveska-collector/releases/latest/download/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-sudo install -o root -g root -m 755 aveska-watcher-linux-$ARCH /usr/local/bin/aveska-watcher
-aveska-watcher version
+chmod +x aveska-watcher-linux-$ARCH
+sudo ./aveska-watcher-linux-$ARCH install --domain watcher.example.com --dry-run
+sudo ./aveska-watcher-linux-$ARCH install --domain watcher.example.com
 ```
 
-Berhenti kalau `sha256sum` tidak menulis `OK`.
+Berhenti kalau `sha256sum` tidak menulis `OK`. `--dry-run` hanya menampilkan rencana. `install` membuat user sistem `aveska-watcher`, menyalin binary ke `/usr/local/bin/aveska-watcher`, menulis `/etc/aveska-watcher/env` dan unit systemd, lalu menyalakan service. Menjalankannya lagi aman: file env yang sudah ada tidak diubah kecuali `PUBLIC_URL`.
 
-## 4. User, pengaturan, dan service
-
-```
-sudo useradd --system --home-dir /var/lib/aveska-watcher --shell /usr/sbin/nologin aveska-watcher
-sudo install -d -o root -g root -m 755 /etc/aveska-watcher
-sudo curl -fLo /etc/aveska-watcher/env https://raw.githubusercontent.com/fndiamd/aveska-collector/main/deploy/watcher.env.example
-sudo chmod 600 /etc/aveska-watcher/env
-sudo curl -fLo /etc/systemd/system/aveska-watcher.service https://raw.githubusercontent.com/fndiamd/aveska-collector/main/deploy/aveska-watcher.service
-```
+## 4. Pengaturan
 
 File env milik `root:root` dengan izin 600. systemd membacanya sebagai root lalu menjalankan watcher sebagai user `aveska-watcher`. Database ada di `/var/lib/aveska-watcher/watcher.db`.
 
 | Nama | Isi | Bawaan |
 |---|---|---|
 | `LISTEN` | Alamat yang diteruskan Caddy | `127.0.0.1:8080` |
+| `PUBLIC_URL` | Alamat https watcher, diisi `install` | kosong |
 | `TELEGRAM_BOT_TOKEN` | Token bot | kosong |
 | `TELEGRAM_CHAT_ID` | Chat tujuan alert | kosong |
-| `TIMEZONE` | Zona waktu jam di pesan | `Asia/Jakarta` |
+| `TIMEZONE` | Zona waktu sampai aplikasi menyimpan konfigurasi | `Asia/Jakarta` |
+| `HEALTHCHECK_URL` | URL ping pengawas watcher, lihat langkah 9 | kosong |
+| `NET_CHECK` | Alamat untuk memastikan watcher sendiri online; `off` mematikan | `1.1.1.1:443,8.8.8.8:443` |
 | `DB` | File database | `/var/lib/aveska-watcher/watcher.db` |
 
 ## 5. Telegram
@@ -73,8 +69,7 @@ File env milik `root:root` dengan izin 600. systemd membacanya sebagai root lalu
 Jalankan:
 
 ```
-sudo systemctl daemon-reload
-sudo systemctl enable --now aveska-watcher
+sudo systemctl restart aveska-watcher
 sudo aveska-watcher test-telegram
 sudo aveska-watcher doctor
 curl https://watcher.example.com/healthz
@@ -84,7 +79,7 @@ curl https://watcher.example.com/healthz
 
 ## 6. Daftarkan VPS yang dipantau
 
-Di VPS watcher, buat token untuk satu VPS. `id` dipakai watcher; `--name` muncul di pesan alert.
+Setelah aplikasi terhubung ke watcher (Tahap 8), token VPS dibuat dari aplikasi. Sampai itu, atau tanpa aplikasi, buat di VPS watcher untuk satu VPS. `id` dipakai watcher; `--name` muncul di pesan alert.
 
 ```
 sudo aveska-watcher server token db-prod-1 --name db-prod-1
@@ -107,7 +102,17 @@ Menjalankan `server token` lagi untuk id yang sama membuat token baru dan langsu
 
 Kalau rekan juga memantau VPS ini dengan watcher miliknya, admin VPS menjalankan `aveska watcher add` sekali lagi dengan alamat dan token dari watcher rekan. Collector mengirim ke semua watcher secara terpisah.
 
-## 7. Uji alert
+## 7. Hubungkan HP
+
+```
+sudo aveska-watcher pair
+```
+
+Perintah ini menampilkan kode 6 angka yang berlaku 10 menit dan sekali pakai. Masukkan alamat watcher dan kode itu di aplikasi. Setelah 5 kode salah, buat kode baru. Lihat HP yang terhubung dengan `sudo aveska-watcher devices`, dan cabut HP yang hilang dengan `sudo aveska-watcher revoke d1`; tokennya langsung ditolak.
+
+Layar pairing di aplikasi menyusul di Tahap 8. API-nya sudah tersedia sejak Tahap 4.
+
+## 8. Uji alert
 
 Di VPS yang dipantau:
 
@@ -117,19 +122,37 @@ sudo systemctl stop aveska
 
 Dalam 2 sampai 3,5 menit, Telegram menerima `[KRITIS] VPS db-prod-1 tidak mengirim kabar`. Nyalakan lagi dengan `sudo systemctl start aveska`; dalam 1 menit masuk `[PULIH] VPS db-prod-1 mengirim kabar lagi`.
 
+## 9. Awasi watcher
+
+Watcher yang mati tidak bisa memberi tahu dirinya sendiri. Cara termudah:
+
+1. Buat akun gratis di Healthchecks.io, lalu buat check dengan period 1 menit dan grace 5 menit.
+2. Salin URL ping-nya, misalnya `https://hc-ping.com/<uuid>`.
+3. Isi `HEALTHCHECK_URL=` di `/etc/aveska-watcher/env`, lalu `sudo systemctl restart aveska-watcher`.
+4. Atur notifikasi Healthchecks.io ke email atau Telegram.
+
+Watcher hanya mengirim ping selama sehat, jadi watcher yang mati, macet, atau kehilangan jaringan membuat ping berhenti. Kalau rekan juga punya watcher, kalian bisa saling menambahkan `https://<watcher-lain>/healthz` sebagai app di aplikasi.
+
 ## Pesan yang dikirim
 
 | Aturan | Kapan | Pesan pulih |
 |---|---|---|
 | VPS mati | Tidak ada heartbeat 3 menit; diulang tiap 30 menit selama masih mati | Saat heartbeat masuk lagi |
-| RAM tinggi | ≥ 90% selama 5 menit | Setelah di bawah 85% |
-| Disk tinggi | ≥ 80% | Setelah di bawah 75% |
+| App mati | 3 cek URL gagal berturut-turut; diulang tiap 30 menit | Saat cek berhasil lagi |
+| RAM tinggi | ≥ batas (bawaan 90%) selama 5 menit | Setelah 5 poin di bawah batas |
+| Disk tinggi | ≥ batas (bawaan 80%) | Setelah 5 poin di bawah batas |
+| Service berhenti | Tidak aktif di 2 sampel berturut-turut | Saat aktif lagi |
+| SSL hampir habis | Sertifikat berlaku kurang dari 14 hari | Saat sertifikat diperbarui |
+
+App di VPS yang mati digabung ke pesan VPS. Jam tenang mati secara default; kalau diaktifkan dari aplikasi, hanya pesan `[KRITIS]` yang lolos dan sisanya dirangkum saat jam tenang selesai.
 
 Setelah watcher menyala, VPS baru dinilai mati 3 menit kemudian, jadi restart watcher tidak membuat alert palsu. Pesan yang gagal terkirim diulang dengan jeda 30 detik sampai 30 menit, paling lama 24 jam.
 
-## Perbarui dan hapus
+## Perbarui, cadangkan, dan hapus
 
-Perbarui dengan mengulang langkah 3, lalu `sudo systemctl restart aveska-watcher`. Database dan pengaturan tetap.
+Perbarui dengan mengulang langkah 3. `install` mengganti binary dan menjalankan ulang service; database dan pengaturan tetap.
+
+Cadangkan database dengan `sudo aveska-watcher backup /root/watcher-$(date +%F).db`. Salinan berisi konfigurasi, daftar HP, dan hash token, tetapi tidak berisi token Telegram di file env.
 
 Hapus satu VPS: `sudo aveska-watcher server remove db-prod-1` di watcher, dan `sudo aveska watcher remove https://watcher.example.com` di VPS yang dipantau.
 
@@ -153,5 +176,5 @@ Hapus juga blok subdomain dari Caddyfile lalu `sudo systemctl reload caddy`.
 | `aveska doctor` menulis `connection refused` atau `timeout` | DNS, port 443, Caddy, dan `aveska-watcher doctor`. |
 | `server list` tidak menampilkan heartbeat | `journalctl -u aveska -n 50` di VPS yang dipantau. |
 | Tidak ada pesan Telegram | `sudo aveska-watcher doctor` dan `sudo aveska-watcher test-telegram`. |
-
-Pemantauan watcher itu sendiri dikerjakan di Tahap 4.
+| `/healthz` menjawab 503 | Lihat alasannya di jawaban dan `journalctl -u aveska-watcher -n 50`. |
+| `doctor` menulis watcher tidak bisa membuka koneksi ke `NET_CHECK` | Firewall keluar memblokir alamat itu. Isi `NET_CHECK` dengan alamat lain yang bisa dijangkau, atau `off`. |

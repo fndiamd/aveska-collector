@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/fndiamd/aveska-collector/internal/watcher/alerting"
+	"github.com/fndiamd/aveska-collector/internal/watcher/checker"
 	"github.com/fndiamd/aveska-collector/internal/watcher/watchdb"
+	"github.com/fndiamd/aveska-collector/internal/watcher/wconfig"
 )
 
 // runDoctor checks the settings, Telegram, the database, the running
@@ -67,12 +69,36 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 	if resp, err := client.Get("http://" + s.Listen + "/healthz"); err != nil {
 		say("GAGAL", "watcher tidak menjawab di %s; lihat: journalctl -u aveska-watcher -n 50", s.Listen)
 	} else {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusOK {
 			say("OK", "watcher menjawab di %s", s.Listen)
 		} else {
-			say("GAGAL", "watcher di %s menjawab HTTP %d", s.Listen, resp.StatusCode)
+			say("GAGAL", "watcher di %s menjawab HTTP %d: %s", s.Listen, resp.StatusCode, strings.TrimSpace(string(body)))
 		}
+	}
+
+	if s.PublicURL == "" {
+		say("PERINGATAN", "PUBLIC_URL kosong; isi dengan alamat https watcher, atau jalankan: sudo aveska-watcher install --domain <subdomain>")
+	} else if resp, err := client.Get(s.PublicURL + "/healthz"); err != nil {
+		say("PERINGATAN", "%s/healthz tidak terjangkau dari VPS ini: periksa DNS, port 443, dan Caddy", s.PublicURL)
+	} else {
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			say("OK", "%s terjangkau lewat HTTPS", s.PublicURL)
+		} else {
+			say("PERINGATAN", "%s/healthz menjawab HTTP %d", s.PublicURL, resp.StatusCode)
+		}
+	}
+	if s.HealthcheckURL == "" {
+		say("PERINGATAN", "belum ada yang mengawasi watcher ini; isi HEALTHCHECK_URL atau cek /healthz dari VPS lain (lihat panduan)")
+	} else {
+		say("OK", "watcher mengirim ping pengawas tiap menit selama sehat")
+	}
+	if len(s.NetCheck) == 0 {
+		say("OK", "cek koneksi watcher sendiri dimatikan (NET_CHECK=off)")
+	} else if !(&checker.Prober{Addrs: s.NetCheck}).Online(ctx) {
+		say("PERINGATAN", "watcher tidak bisa membuka koneksi ke %s; cek URL yang gagal tidak dihitung. Ganti NET_CHECK atau isi off", strings.Join(s.NetCheck, ", "))
 	}
 
 	db, err := watchdb.OpenReadOnly(ctx, s.DB)
@@ -102,6 +128,30 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 		}
 		say(level, "VPS %s (%s): %s", srv.ID, srv.Name, describeServer(srv, now))
 	}
+	if devs, err := db.Devices(ctx); err == nil {
+		if len(devs) == 0 {
+			say("PERINGATAN", "belum ada HP terhubung; jalankan: sudo aveska-watcher pair")
+		} else {
+			say("OK", "%d HP terhubung; lihat: sudo aveska-watcher devices", len(devs))
+		}
+	}
+	if raw, rev, err := db.Config(ctx); err == nil {
+		if cfg, err := wconfig.Parse(raw); err == nil {
+			say("OK", "konfigurasi dari aplikasi revisi %d: %d VPS, %d app", rev, len(cfg.Servers), len(cfg.Apps))
+			states, _ := db.AppStates(ctx)
+			for _, a := range cfg.Apps {
+				st, ok := states[a.ID]
+				switch {
+				case !ok:
+					say("PERINGATAN", "app %s (%s): belum dicek", a.ID, a.Name)
+				case st.OK:
+					say("OK", "app %s (%s): HTTP %d, %d ms", a.ID, a.Name, deref(st.HTTPStatus), deref(st.LatencyMs))
+				default:
+					say("PERINGATAN", "app %s (%s): gagal %d kali berturut-turut (%s)", a.ID, a.Name, st.Fails, derefStr(st.Error))
+				}
+			}
+		}
+	}
 	if ob, err := db.Outbox(ctx, now.Add(-24*time.Hour).Unix()); err == nil {
 		switch {
 		case ob.Failed > 0:
@@ -113,6 +163,20 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return exitCode(failed)
+}
+
+func deref(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+func derefStr(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
 
 func exitCode(failed bool) int {
