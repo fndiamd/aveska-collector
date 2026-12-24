@@ -202,18 +202,29 @@ func TestServeWithSQLite(t *testing.T) {
 		},
 		Log: quiet,
 	}, NewSampler(fixtureSources(t), quiet))
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-	defer cancel()
-	if err := srv.Run(ctx); err != nil {
-		t.Fatal(err)
+	// Wait for stored data instead of a fixed time: CI runners under -race
+	// can be slow enough that a short deadline ends before the migration.
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- srv.Run(ctx) }()
+	var b []byte
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if ro, err := store.OpenReadOnly(context.Background(), path); err == nil {
+			b, err = ro.Latest(context.Background())
+			ro.Close()
+			if err == nil {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("no snapshot stored within 10s")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
-	ro, err := store.OpenReadOnly(context.Background(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ro.Close()
-	b, err := ro.Latest(context.Background())
-	if err != nil {
+	cancel()
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	contracttest.AssertShape(t, b, "snapshot.json")
