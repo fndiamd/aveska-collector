@@ -28,6 +28,10 @@ type Config struct {
 	Open func(ctx context.Context) (Saver, error)
 	Now  func() time.Time
 	Log  *slog.Logger
+	// Heartbeat, when set, receives every snapshot before it is written,
+	// so watchers still hear from a VPS whose disk is full. It must not
+	// block.
+	Heartbeat func(ctx context.Context, snap contract.Snapshot)
 }
 
 // Server runs the sampling loop and keeps the newest snapshot in memory, so
@@ -94,6 +98,9 @@ func (s *Server) Tick(ctx context.Context) {
 	s.mu.Lock()
 	s.latest = &snap
 	s.mu.Unlock()
+	if s.cfg.Heartbeat != nil {
+		s.cfg.Heartbeat(ctx, snap)
+	}
 
 	if s.st == nil {
 		st, err := s.cfg.Open(ctx)

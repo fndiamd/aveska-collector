@@ -126,3 +126,55 @@ const (
 	CodeNotFound        = "not_found"
 	CodeUnavailable     = "unavailable"
 )
+
+// Heartbeat is the summary a collector posts to each watcher every sample
+// (contracts/heartbeat.json).
+type Heartbeat struct {
+	V         int                `json:"v"`
+	Collector string             `json:"collector"`
+	SampledAt int64              `json:"sampledAt"`
+	Resources HeartbeatResources `json:"resources"`
+	Services  []Service          `json:"services"`
+	Apps      []HeartbeatApp     `json:"apps"`
+}
+
+// HeartbeatResources are the values the watcher judges rules on.
+type HeartbeatResources struct {
+	CPU  *float64    `json:"cpu"`
+	RAM  *float64    `json:"ram"`
+	Swap *float64    `json:"swap"`
+	Disk *float64    `json:"disk"`
+	Load *[3]float64 `json:"load"`
+}
+
+// HeartbeatApp carries the Laravel queue and scheduler signs of one app.
+type HeartbeatApp struct {
+	Name            string `json:"name"`
+	QueueSeenAt     *int64 `json:"queueSeenAt"`
+	SchedulerSeenAt *int64 `json:"schedulerSeenAt"`
+}
+
+// HeartbeatFrom summarises a snapshot.
+func HeartbeatFrom(s Snapshot) Heartbeat {
+	hb := Heartbeat{
+		V:         s.V,
+		Collector: s.Collector,
+		SampledAt: s.SampledAt,
+		Resources: HeartbeatResources{
+			CPU:  s.Resources.CPU,
+			RAM:  s.Resources.RAM,
+			Swap: s.Resources.Swap,
+			Disk: s.Resources.Disk,
+			Load: s.Resources.Load,
+		},
+		Services: s.Services,
+		Apps:     make([]HeartbeatApp, 0, len(s.Apps)),
+	}
+	if hb.Services == nil {
+		hb.Services = []Service{}
+	}
+	for _, a := range s.Apps {
+		hb.Apps = append(hb.Apps, HeartbeatApp{Name: a.Name, QueueSeenAt: a.QueueSeenAt, SchedulerSeenAt: a.SchedulerSeenAt})
+	}
+	return hb
+}

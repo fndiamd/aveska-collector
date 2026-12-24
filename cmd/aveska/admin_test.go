@@ -45,6 +45,13 @@ func TestAdminUsageErrors(t *testing.T) {
 		{"key", "remove"},
 		{"key", "rotate", "x"},
 		{"doctor", "x"},
+		{"watcher"},
+		{"watcher", "add", "https://w.example.com"},
+		{"watcher", "add", "https://w.example.com", "token-in-args"},
+		{"watcher", "list", "x"},
+		{"watcher", "list", "--dry-run"},
+		{"watcher", "remove"},
+		{"watcher", "remove", "https://w.example.com", "--token-stdin"},
 	} {
 		var out, errOut bytes.Buffer
 		if code := run(args, noEnv, &out, &errOut); code != 2 {
@@ -61,6 +68,8 @@ func TestAdminCommandsReachHost(t *testing.T) {
 		{"key", "list"},
 		{"key", "remove", "SHA256:x"},
 		{"doctor"},
+		{"watcher", "list"},
+		{"watcher", "remove", "https://w.example.com", "--dry-run"},
 	} {
 		var out, errOut bytes.Buffer
 		if code := run(args, noEnv, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), errNoHost.Error()) {
@@ -75,5 +84,26 @@ func TestSplitList(t *testing.T) {
 	}
 	if got := splitList(""); got == nil || len(got) != 0 {
 		t.Fatalf("empty list = %#v", got)
+	}
+}
+
+func TestWatcherAddReadsTokenFromStdin(t *testing.T) {
+	defer func() { stdin = strings.NewReader("") }()
+	stdin = strings.NewReader("  vps_token_from_stdin_123  \n")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"watcher", "add", "https://w.example.com", "--token-stdin"}, noEnv, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), errNoHost.Error()) {
+		t.Errorf("code = %d, stderr %q", code, errOut.String())
+	}
+	stdin = strings.NewReader("\n")
+	errOut.Reset()
+	if code := run([]string{"watcher", "add", "https://w.example.com", "--token-stdin"}, noEnv, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "token kosong") {
+		t.Errorf("empty token: code = %d, stderr %q", code, errOut.String())
+	}
+}
+
+func TestReadToken(t *testing.T) {
+	got, err := readToken(strings.NewReader("vps_abc\nsecond line\n"), io.Discard)
+	if err != nil || got != "vps_abc" {
+		t.Errorf("got %q, %v", got, err)
 	}
 }
