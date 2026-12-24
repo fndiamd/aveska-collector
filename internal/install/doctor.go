@@ -210,7 +210,7 @@ func (h *Host) checkService(ctx context.Context, add addFunc) {
 // checkUsage reports memory and average CPU of the unit from systemd's
 // accounting, which is how resource use is measured on a VPS.
 func (h *Host) checkUsage(ctx context.Context, add addFunc) {
-	out, err := h.Run(ctx, "systemctl", "show", UnitName, "--property=MemoryCurrent,MemoryPeak,CPUUsageNSec,ActiveEnterTimestampMonotonic,NRestarts")
+	out, err := h.Run(ctx, "systemctl", "show", UnitName, "--property=MainPID,MemoryCurrent,MemoryPeak,CPUUsageNSec,ActiveEnterTimestampMonotonic,NRestarts")
 	if err != nil {
 		return
 	}
@@ -220,17 +220,30 @@ func (h *Host) checkUsage(ctx context.Context, add addFunc) {
 			p[k] = v
 		}
 	}
-	mem, memOK := parseUint(p["MemoryCurrent"])
-	if memOK {
+	// The cgroup count misses binary pages already charged to whoever copied
+	// the file, so the process RSS is reported too and the larger is judged.
+	var parts []string
+	var worst uint64
+	if pid, ok := parseUint(p["MainPID"]); ok && pid > 0 {
+		if rss, ok := h.rss(pid); ok {
+			parts = append(parts, fmt.Sprintf("RSS %.1f MB", float64(rss)/(1<<20)))
+			worst = max(worst, rss)
+		}
+	}
+	if mem, ok := parseUint(p["MemoryCurrent"]); ok {
+		text := fmt.Sprintf("cgroup %.1f MB", float64(mem)/(1<<20))
+		if peak, ok := parseUint(p["MemoryPeak"]); ok {
+			text += fmt.Sprintf(", puncak %.1f MB", float64(peak)/(1<<20))
+		}
+		parts = append(parts, text)
+		worst = max(worst, mem)
+	}
+	if len(parts) > 0 {
 		lvl := OK
-		if mem > TargetMemoryBytes {
+		if worst > TargetMemoryBytes {
 			lvl = Warn
 		}
-		text := fmt.Sprintf("RAM collector %.1f MB", float64(mem)/(1<<20))
-		if peak, ok := parseUint(p["MemoryPeak"]); ok {
-			text += fmt.Sprintf(" (puncak %.1f MB)", float64(peak)/(1<<20))
-		}
-		add(lvl, "%s, target di bawah %d MB", text, TargetMemoryBytes>>20)
+		add(lvl, "RAM collector %s, target di bawah %d MB", strings.Join(parts, ", "), TargetMemoryBytes>>20)
 	}
 	cpu, cpuOK := parseUint(p["CPUUsageNSec"])
 	start, startOK := parseUint(p["ActiveEnterTimestampMonotonic"])
@@ -258,6 +271,24 @@ func parseUint(s string) (uint64, bool) {
 		return 0, false
 	}
 	return v, true
+}
+
+// rss reads VmRSS of a process in bytes.
+func (h *Host) rss(pid uint64) (uint64, bool) {
+	b, err := os.ReadFile(h.P(fmt.Sprintf("/proc/%d/status", pid)))
+	if err != nil {
+		return 0, false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(line, "VmRSS:"); ok {
+			f := strings.Fields(v)
+			if len(f) == 2 && f[1] == "kB" {
+				kb, err := strconv.ParseUint(f[0], 10, 64)
+				return kb << 10, err == nil
+			}
+		}
+	}
+	return 0, false
 }
 
 func (h *Host) uptime() (time.Duration, bool) {

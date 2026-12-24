@@ -201,11 +201,12 @@ pass "collector runs again after reboot (sample $t2 -> $t3)"
 echo "# resource use (container, indicative only)"
 sleep 65
 c $BIN doctor | grep -E 'RAM|CPU' | tee "$WORK/usage.txt"
-c systemctl show aveska -p MemoryCurrent -p MemoryPeak -p CPUUsageNSec
+c systemctl show aveska -p MainPID -p MemoryCurrent -p MemoryPeak -p CPUUsageNSec
+c sh -c 'grep -E "VmRSS|VmHWM" /proc/$(systemctl show -p MainPID --value aveska)/status'
 
 echo "# reinstall keeps keys and data"
 keys_before=$(c md5sum /opt/aveska/.ssh/authorized_keys)
-points_before=$(hp history cpu 1h | jq '[.points[] | select(.avg != null)] | length')
+points_before=$(hp history ram 1h | jq '[.points[] | select(.avg != null)] | length')
 c /root/aveska install | tee "$WORK/re.txt"
 grep -q 'Tidak ada yang berubah' "$WORK/re.txt" || fail "second install changed something"
 c $BIN uninstall
@@ -214,7 +215,8 @@ c test -s /var/lib/aveska/metrics.db || fail "uninstall removed data"
 c /root/aveska install
 [ "$(c md5sum /opt/aveska/.ssh/authorized_keys)" = "$keys_before" ] || fail "reinstall changed keys"
 wait_sample "$t3" >/dev/null
-points_after=$(hp history cpu 1h | jq '[.points[] | select(.avg != null)] | length')
+points_after=$(hp history ram 1h | jq '[.points[] | select(.avg != null)] | length')
+[ "$points_before" -ge 3 ] || fail "too little history to prove anything: $points_before points"
 [ "$points_after" -ge "$points_before" ] || fail "history lost: $points_before -> $points_after"
 pass "reinstall keeps keys and data ($points_before -> $points_after points)"
 

@@ -61,7 +61,7 @@ func newFake(t *testing.T) *fakeHost {
 		out:    &bytes.Buffer{},
 		owners: map[uint64][2]int{},
 		units:  "nginx.service enabled enabled\nphp8.3-fpm.service enabled enabled\nmysql.service enabled enabled\nssh.service enabled enabled\npostgresql@.service indirect enabled\n",
-		show:   "MemoryCurrent=12582912\nMemoryPeak=16777216\nCPUUsageNSec=1200000000\nActiveEnterTimestampMonotonic=1000000\nNRestarts=0\n",
+		show:   "MainPID=4242\nMemoryCurrent=12582912\nMemoryPeak=16777216\nCPUUsageNSec=1200000000\nActiveEnterTimestampMonotonic=1000000\nNRestarts=0\n",
 	}
 	f.Host = &Host{
 		Root:  root,
@@ -729,6 +729,8 @@ func TestDoctorHealthy(t *testing.T) {
 	mustInstall(t, f, InstallOptions{Key: newKey(t, "a"), Services: []string{"nginx"}, ServicesSet: true})
 	os.MkdirAll(f.P("/proc"), 0o755)
 	f.setFile("/proc/uptime", "3601.00 7000.00\n")
+	os.MkdirAll(f.P("/proc/4242"), 0o755)
+	f.setFile("/proc/4242/status", "Name:\taveska\nVmRSS:\t   14336 kB\nThreads:\t7\n")
 	os.MkdirAll(f.P(StateDir), 0o700)
 	writeSnapshot(t, f, time.Now().Add(-30*time.Second))
 
@@ -737,7 +739,7 @@ func TestDoctorHealthy(t *testing.T) {
 		t.Fatalf("doctor failed:\n%s", f.out)
 	}
 	out := f.out.String()
-	for _, want := range []string{"[OK] 1 key, semuanya hanya bisa menjalankan query", "[OK] RAM collector 12.0 MB (puncak 16.0 MB)", "[OK] CPU collector rata-rata 0.03% selama 1h0m0s", "[OK] sampel terakhir", "service: nginx"} {
+	for _, want := range []string{"[OK] 1 key, semuanya hanya bisa menjalankan query", "[OK] RAM collector RSS 14.0 MB, cgroup 12.0 MB, puncak 16.0 MB, target di bawah 30 MB", "[OK] CPU collector rata-rata 0.03% selama 1h0m0s", "[OK] sampel terakhir", "service: nginx"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("doctor output lacks %q:\n%s", want, out)
 		}
@@ -782,11 +784,13 @@ func TestDoctorWarnsAboutHeavyCollector(t *testing.T) {
 	mustInstall(t, f, InstallOptions{Key: newKey(t, "a"), ServicesSet: true})
 	os.MkdirAll(f.P("/proc"), 0o755)
 	f.setFile("/proc/uptime", "601.00 0\n")
-	f.show = "MemoryCurrent=" + strconv.Itoa(40<<20) + "\nCPUUsageNSec=" + strconv.Itoa(12e9) + "\nActiveEnterTimestampMonotonic=1000000\nNRestarts=3\n"
+	os.MkdirAll(f.P("/proc/77"), 0o755)
+	f.setFile("/proc/77/status", "VmRSS:\t   2048 kB\n")
+	f.show = "MainPID=77\nMemoryCurrent=" + strconv.Itoa(40<<20) + "\nCPUUsageNSec=" + strconv.Itoa(12e9) + "\nActiveEnterTimestampMonotonic=1000000\nNRestarts=3\n"
 	f.out.Reset()
 	f.Doctor(context.Background())
 	out := f.out.String()
-	for _, want := range []string{"[PERINGATAN] RAM collector 40.0 MB", "[PERINGATAN] CPU collector rata-rata 2.00%", "dijalankan ulang systemd 3 kali"} {
+	for _, want := range []string{"[PERINGATAN] RAM collector RSS 2.0 MB, cgroup 40.0 MB", "[PERINGATAN] CPU collector rata-rata 2.00%", "dijalankan ulang systemd 3 kali"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lacks %q:\n%s", want, out)
 		}
