@@ -138,12 +138,12 @@ aplikasi di depan, cache data terakhir, dan pesan kegagalan sesuai tabel.
 Cek API dartssh2 versi yang dipasang. Uji dengan sshd di container.
 ```
 
-- [ ] Data VPS percobaan tampil di HP lewat IP publik
+- [x] Data VPS percobaan tampil di HP lewat IP publik
 - [ ] VPS yang sama terbaca lewat Tailscale
 - [x] Host key berubah memblokir koneksi
 - [x] Koneksi ditutup saat aplikasi di belakang dan pulih saat dibuka
 
-Dua kriteria yang dicentang dibuktikan oleh `test/integration/sshd_test.dart` di repo aveska (job `sshd` di CI): OpenSSH di container Ubuntu 24.04 dengan collector rilis v0.2.0 dan key terbatas seperti hasil `aveska install`. Tes widget `test/flows/ssh_flow_test.dart` memastikan koneksi ditutup saat aplikasi ke belakang dan tersambung lagi saat dibuka. Di tahap ini key HP hanya bisa diimpor dari PC dan daftar VPS disimpan di file JSON. Pembuatan key di HP dan database lokal menyusul di Tahap 7.
+Data lewat IP publik dicoba di HP dengan VPS percobaan. Host key dan siklus koneksi dibuktikan oleh `test/integration/sshd_test.dart` di repo aveska (job `sshd` di CI): OpenSSH di container Ubuntu 24.04 dengan collector rilis v0.2.0 dan key terbatas seperti hasil `aveska install`. Tes widget `test/flows/ssh_flow_test.dart` memastikan koneksi ditutup saat aplikasi ke belakang dan tersambung lagi saat dibuka. Di tahap ini key HP hanya bisa diimpor dari PC dan daftar VPS disimpan di file JSON. Pembuatan key di HP dan database lokal menyusul di Tahap 7.
 
 ## Tahap 7: Pengaturan lengkap
 
