@@ -118,10 +118,10 @@ jarak, hierarki, dan alur dengan prototipe. Sertakan keadaan loading,
 kosong, error, dan offline.
 ```
 
-- [ ] Semua layar prototipe ada, mode terang dan gelap
-- [ ] Kartu selebar layar dengan jarak sesuai CLAUDE.md
-- [ ] Aman di lebar 360 dan ukuran teks 200%
-- [ ] Tidak ada nilai visual yang ditulis langsung
+- [x] Semua layar prototipe ada, mode terang dan gelap
+- [x] Kartu selebar layar dengan jarak sesuai CLAUDE.md
+- [x] Aman di lebar 360 dan ukuran teks 200%
+- [x] Tidak ada nilai visual yang ditulis langsung
 
 Kalau tersedia di Claude Code-mu, pakai skill `native-mobile-ui-engineer` untuk tahap ini.
 
