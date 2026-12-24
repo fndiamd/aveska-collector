@@ -1,0 +1,38 @@
+# Tugas pemilik yang tertunda
+
+Hal yang hanya bisa dilakukan pemilik proyek: akun, server sungguhan, HP, dan rahasia. Semuanya dikerjakan sekaligus saat uji akhir, setelah collector, watcher, dan aplikasi selesai. Pengembangan tidak menunggu daftar ini. Setiap tahap yang menghasilkan langkah manual baru menambahkannya di sini.
+
+## Persiapan
+
+Bisa disiapkan kapan saja sebelum uji akhir.
+
+| # | Yang disiapkan | Dipakai untuk |
+|---|---|---|
+| P1 | VPS percobaan Ubuntu (sudah ada) | Collector, Tahap 2 dan 6 |
+| P2 | VPS kedua untuk watcher, idealnya beda provider atau lokasi | Tahap 3 dan seterusnya |
+| P3 | Subdomain untuk watcher, misalnya `watcher.example.com`, dengan record `A` ke P2 | HTTPS lewat Caddy |
+| P4 | Bot Telegram dari @BotFather dan chat ID tujuan | Alert, Tahap 3 |
+| P5 | HP Android yang bisa memasang APK dari luar Play Store | Aplikasi, Tahap 6 dan seterusnya |
+| P6 | Akun Tailscale, dipasang di VPS percobaan, laptop, dan HP (opsional) | Kriteria Tailscale Tahap 6 |
+| P7 | Proyek Firebase; langkahnya disiapkan di Tahap 8 | Push, Tahap 8 |
+
+## Uji yang tertunda
+
+| Tahap | Langkah | Kirim balik |
+|---|---|---|
+| 2 | Pasang collector rilis terbaru di P1 dengan `sudo aveska install --key "..."`, biarkan jalan minimal sehari | Output `sudo aveska doctor` (baris RAM dan CPU) |
+| 3 | Ikuti `07-panduan-watcher.md` langkah 1 sampai 7 di P2 dengan P3 dan P4 | Output `sudo aveska-watcher doctor` dan `sudo aveska doctor`, serta konfirmasi pesan `[KRITIS]` dan `[PULIH]` masuk Telegram |
+| 6 | Impor key HP, tambahkan P1 lewat IP publik di aplikasi | Tangkapan layar data VPS di HP |
+| 6 | Tambahkan P1 lewat IP Tailscale (butuh P6) | Tangkapan layar data VPS di HP |
+
+## Tahap berikutnya
+
+Diisi saat tahapnya selesai. Yang sudah diketahui dari `06-tahapan.md`:
+
+- Tahap 7: tambah VPS dari awal hanya dengan aplikasi dan terminal; jalur "collector sudah ada" dengan HP kedua.
+- Tahap 8: langkah Firebase (P7); push masuk saat aplikasi ditutup.
+- Tahap 10: berjalan seminggu di VPS sendiri; rekan memasang dari panduan; keystore APK dicadangkan di tempat aman; baru setelah itu server client, dengan izin.
+
+## Opsional, dengan hati-hati
+
+Menutup port SSH publik setelah Tailscale berjalan: ikuti urutan di `01-arsitektur.md` bagian Tailscale dan penutupan port SSH. Ini mengubah firewall server, jadi hanya dikerjakan sendiri oleh pemilik dengan konsol darurat provider siap.

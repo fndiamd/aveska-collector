@@ -16,6 +16,8 @@ Kerjakan berurutan, satu tahap per sesi Claude Code. Tahap 5 boleh dikerjakan le
 | 9 | Deteksi login, error Laravel, dan lonjakan trafik |
 | 10 | Rilis dan uji lapangan |
 
+Langkah yang hanya bisa dilakukan pemilik (server sungguhan, akun, HP) dikumpulkan di `08-tugas-pemilik.md` dan diuji sekaligus di akhir. Tahap yang kriterianya butuh langkah itu tetap dianggap selesai dari sisi kode; centangnya menunggu uji akhir.
+
 **Versi pertama yang berguna** selesai di Tahap 7: resource terlihat di HP dan alert masuk Telegram.
 
 ## Penutup setiap tahap
