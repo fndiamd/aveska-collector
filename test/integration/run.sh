@@ -207,6 +207,7 @@ c sh -c 'grep -E "VmRSS|VmHWM" /proc/$(systemctl show -p MainPID --value aveska)
 echo "# reinstall keeps keys and data"
 keys_before=$(c md5sum /opt/aveska/.ssh/authorized_keys)
 points_before=$(hp history ram 1h | jq '[.points[] | select(.avg != null)] | length')
+oldest_before=$(hp history ram 1h | jq -c '[.points[] | select(.avg != null)][0]')
 c /root/aveska install | tee "$WORK/re.txt"
 grep -q 'Tidak ada yang berubah' "$WORK/re.txt" || fail "second install changed something"
 c $BIN uninstall
@@ -216,9 +217,11 @@ c /root/aveska install
 [ "$(c md5sum /opt/aveska/.ssh/authorized_keys)" = "$keys_before" ] || fail "reinstall changed keys"
 wait_sample "$t3" >/dev/null
 points_after=$(hp history ram 1h | jq '[.points[] | select(.avg != null)] | length')
-[ "$points_before" -ge 3 ] || fail "too little history to prove anything: $points_before points"
+oldest_after=$(hp history ram 1h | jq -c '[.points[] | select(.avg != null)][0]')
+[ "$oldest_before" != "null" ] || fail "no history before reinstall"
+[ "$oldest_after" = "$oldest_before" ] || fail "oldest sample changed: $oldest_before -> $oldest_after"
 [ "$points_after" -ge "$points_before" ] || fail "history lost: $points_before -> $points_after"
-pass "reinstall keeps keys and data ($points_before -> $points_after points)"
+pass "reinstall keeps keys and data (oldest point $oldest_before kept, $points_before -> $points_after points)"
 
 echo "# uninstall --purge"
 c $BIN uninstall --purge --dry-run >/dev/null
