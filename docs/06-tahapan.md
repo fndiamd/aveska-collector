@@ -70,11 +70,13 @@ Jangan mengubah sshd_config atau firewall, cukup beri tahu admin.
 Tambahkan workflow GitHub Releases dengan binary dan SHA256SUMS.
 ```
 
-- [ ] `ssh aveska@host snapshot` berhasil dengan key khusus
-- [ ] Shell, SFTP, dan port forwarding ditolak
-- [ ] Collector hidup lagi setelah reboot dan setelah dimatikan paksa
+- [x] `ssh aveska@host snapshot` berhasil dengan key khusus
+- [x] Shell, SFTP, dan port forwarding ditolak
+- [x] Collector hidup lagi setelah reboot dan setelah dimatikan paksa
 - [ ] Pemakaian RAM dan CPU diukur di VPS percobaan
-- [ ] Pasang ulang tidak menghapus key atau data; uninstall bersih
+- [x] Pasang ulang tidak menghapus key atau data; uninstall bersih
+
+Empat kriteria yang dicentang dibuktikan oleh `test/integration/run.sh` di container Ubuntu 24.04 bersystemd dan sshd (job `integration` di CI). Reboot diuji dengan restart container. Di container, collector memakai RSS sekitar 9 MB dan CPU rata-rata 0,02%. Ukuran resmi tetap diambil dari `sudo aveska doctor` di VPS percobaan setelah collector berjalan minimal sehari.
 
 ## Tahap 3: Watcher dasar
 
