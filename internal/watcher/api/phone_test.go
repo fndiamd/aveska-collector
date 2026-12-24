@@ -42,7 +42,7 @@ func newPhoneEnv(t *testing.T) *phoneEnv {
 	h := New(Deps{
 		Store:    st,
 		OnConfig: func() { e.mu.Lock(); e.woke++; e.mu.Unlock() },
-		Health:   func() error { return e.health },
+		Health:   func() error { e.mu.Lock(); defer e.mu.Unlock(); return e.health },
 		Notify: func(_ context.Context, text string) error {
 			e.mu.Lock()
 			defer e.mu.Unlock()
@@ -50,12 +50,32 @@ func newPhoneEnv(t *testing.T) *phoneEnv {
 			return nil
 		},
 		Timezone: "Asia/Jakarta",
-		Now:      func() time.Time { return e.now },
+		Now:      e.clock,
 		Log:      quiet,
 	})
 	e.srv = httptest.NewServer(h)
 	t.Cleanup(e.srv.Close)
 	return e
+}
+
+// The handler runs in other goroutines, so every shared field is read and
+// written under mu.
+func (e *phoneEnv) clock() time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.now
+}
+
+func (e *phoneEnv) advance(d time.Duration) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.now = e.now.Add(d)
+}
+
+func (e *phoneEnv) snapshot() (woke int, queued []string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.woke, append([]string(nil), e.queued...)
 }
 
 func (e *phoneEnv) do(method, path, tok string, body any) (int, []byte) {
@@ -155,7 +175,7 @@ func TestPairIsRateLimited(t *testing.T) {
 	if status != http.StatusTooManyRequests || errCode(body) != CodeTooMany {
 		t.Errorf("over the limit: %d %s", status, body)
 	}
-	e.now = e.now.Add(time.Minute)
+	e.advance(time.Minute)
 	if status, _ := e.do("POST", "/v1/pair", "", `{"v":1,"code":"000000","deviceName":"HP"}`); status != 401 {
 		t.Errorf("after a minute: %d", status)
 	}
@@ -252,8 +272,8 @@ func TestConfigRevisionConflict(t *testing.T) {
 	if saved.Revision != 1 || len(saved.Apps) != 2 {
 		t.Errorf("saved = %+v", saved)
 	}
-	if e.woke != 1 {
-		t.Errorf("OnConfig called %d times", e.woke)
+	if woke, _ := e.snapshot(); woke != 1 {
+		t.Errorf("OnConfig called %d times", woke)
 	}
 
 	// Phone A saves revision 1 -> 2. Phone B still holds revision 1.
@@ -478,8 +498,8 @@ func TestDevicePushAndTestNotification(t *testing.T) {
 	if status, body := e.do("POST", "/v1/test-notification", tok, nil); status != 202 {
 		t.Fatalf("test notification: %d %s", status, body)
 	}
-	if len(e.queued) != 1 || !strings.Contains(e.queued[0], "HP Fandi") {
-		t.Errorf("queued = %q", e.queued)
+	if _, queued := e.snapshot(); len(queued) != 1 || !strings.Contains(queued[0], "HP Fandi") {
+		t.Errorf("queued = %q", queued)
 	}
 }
 
@@ -488,7 +508,9 @@ func TestHealthzReportsStuckWatcher(t *testing.T) {
 	if status, body := e.do("GET", "/healthz", "", nil); status != 200 || string(body) != "ok" {
 		t.Errorf("healthy: %d %s", status, body)
 	}
+	e.mu.Lock()
 	e.health = errors.New("aturan terakhir dinilai 5m0s lalu")
+	e.mu.Unlock()
 	if status, body := e.do("GET", "/healthz", "", nil); status != 503 || !strings.Contains(string(body), "5m0s") {
 		t.Errorf("stuck: %d %s", status, body)
 	}
