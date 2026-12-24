@@ -1,0 +1,59 @@
+{
+  "v": 1,
+  "collector": "0.1.0",
+  "sampledAt": 1798109400,
+  "host": {
+    "name": "db-prod-1",
+    "os": "Ubuntu 24.04",
+    "arch": "amd64",
+    "uptimeSec": 10368000
+  },
+  "resources": {
+    "cpu": 48.2,
+    "iowait": 2.1,
+    "steal": 0.0,
+    "ram": 71.4,
+    "ramTotal": 8323067904,
+    "ramUsed": 5942670483,
+    "swap": 3.0,
+    "disk": 91.0,
+    "diskTotal": 85899345920,
+    "diskUsed": 78168404787,
+    "inode": 22.5,
+    "netRx": 812000,
+    "netTx": 313000,
+    "load": [
+      1.4,
+      1.22,
+      1.08
+    ]
+  },
+  "services": [
+    {
+      "name": "mysql",
+      "active": true
+    },
+    {
+      "name": "laravel-worker",
+      "active": false
+    }
+  ],
+  "security": {
+    "failedLogins24h": 87,
+    "topFailedIp": "192.0.2.44",
+    "lastLogin": {
+      "at": 1798101400,
+      "user": "deploy",
+      "ip": "100.64.0.5"
+    }
+  },
+  "apps": [
+    {
+      "name": "portal-data",
+      "type": "laravel",
+      "queueSeenAt": 1798108500,
+      "schedulerSeenAt": 1798109380,
+      "errors24h": 48
+    }
+  ]
+}

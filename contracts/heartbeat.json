@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "collector": "0.1.0",
+  "sampledAt": 1798109400,
+  "resources": {
+    "cpu": 48.2,
+    "ram": 71.4,
+    "swap": 3.0,
+    "disk": 91.0,
+    "load": [
+      1.4,
+      1.22,
+      1.08
+    ]
+  },
+  "services": [
+    {
+      "name": "mysql",
+      "active": true
+    },
+    {
+      "name": "laravel-worker",
+      "active": false
+    }
+  ],
+  "apps": [
+    {
+      "name": "portal-data",
+      "queueSeenAt": 1798108500,
+      "schedulerSeenAt": 1798109380
+    }
+  ]
+}

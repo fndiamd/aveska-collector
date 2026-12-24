@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "app": "portal-data",
+  "since": 1798023000,
+  "groups": [
+    {
+      "fingerprint": "a1b2c3d4",
+      "type": "MaxAttemptsExceededException",
+      "message": "App\\Jobs\\SyncContentJob has been attempted too many times.",
+      "location": "SyncContentJob",
+      "count": 42,
+      "firstAt": 1798100400,
+      "lastAt": 1798109280
+    }
+  ]
+}

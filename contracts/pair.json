@@ -1,0 +1,12 @@
+{
+  "request": {
+    "v": 1,
+    "code": "482913",
+    "deviceName": "HP Fandi"
+  },
+  "response": {
+    "v": 1,
+    "deviceId": "d1",
+    "token": "CONTOH-TOKEN-HP"
+  }
+}

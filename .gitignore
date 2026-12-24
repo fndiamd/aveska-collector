@@ -1,0 +1,15 @@
+.DS_Store
+.env
+.env.*
+*.pem
+*.jks
+*.keystore
+key.properties
+service-account*.json
+*-service-account*.json
+google-services.json
+GoogleService-Info.plist
+*.db
+*.db-wal
+*.db-shm
+/dist/

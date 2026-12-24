@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "appId": "a1",
+  "range": "24h",
+  "stepSec": 3600,
+  "points": [
+    {
+      "t": 1798102200,
+      "uptime": 100.0,
+      "latencyMs": 176
+    },
+    {
+      "t": 1798105800,
+      "uptime": 98.3,
+      "latencyMs": 241
+    }
+  ]
+}

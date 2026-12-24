@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "alerts": [
+    {
+      "id": "al2",
+      "rule": "disk_high",
+      "severity": "warning",
+      "status": "firing",
+      "target": {
+        "type": "server",
+        "id": "s1"
+      },
+      "title": "Disk db-prod-1 mencapai 91%",
+      "body": "Melewati batas 80%.",
+      "startedAt": 1798106520,
+      "resolvedAt": null,
+      "mutedUntil": null
+    }
+  ],
+  "nextBefore": null
+}

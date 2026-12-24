@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "now": 1798109400,
+  "servers": [
+    {
+      "id": "s1",
+      "status": "warning",
+      "lastHeartbeatAt": 1798109370,
+      "last": {
+        "cpu": 48.2,
+        "ram": 71.4,
+        "disk": 91.0
+      }
+    }
+  ],
+  "apps": [
+    {
+      "id": "a1",
+      "status": "ok",
+      "checkedAt": 1798109385,
+      "httpStatus": 200,
+      "latencyMs": 182,
+      "uptime24h": 99.9,
+      "sslExpiresAt": 1803466200,
+      "error": null
+    },
+    {
+      "id": "a2",
+      "status": "down",
+      "checkedAt": 1798109390,
+      "httpStatus": null,
+      "latencyMs": null,
+      "uptime24h": 97.9,
+      "sslExpiresAt": 1801911000,
+      "error": "timeout"
+    }
+  ]
+}

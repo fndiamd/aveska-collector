@@ -1,0 +1,197 @@
+# Tahapan pengerjaan
+
+Kerjakan berurutan, satu tahap per sesi Claude Code. Tahap 5 boleh dikerjakan lebih awal, karena memakai data palsu.
+
+| Tahap | Hasil |
+|---|---|
+| 0 | Kerangka repo dan CI |
+| 1 | Collector membaca dan menyimpan data |
+| 2 | Collector terpasang aman di VPS percobaan |
+| 3 | Alert VPS mati masuk Telegram |
+| 4 | Uptime app dan semua aturan dasar |
+| 5 | UI Flutter lengkap dengan data palsu |
+| 6 | Aplikasi membaca VPS asli |
+| 7 | Tambah VPS, key, dan workspace berfungsi |
+| 8 | Aplikasi terhubung ke watcher dan push |
+| 9 | Deteksi login, error Laravel, dan lonjakan trafik |
+| 10 | Rilis dan uji lapangan |
+
+**Versi pertama yang berguna** selesai di Tahap 7: resource terlihat di HP dan alert masuk Telegram.
+
+## Penutup setiap tahap
+
+```
+Periksa hasil tahap ini terhadap kriteria selesai di docs/06-tahapan.md.
+Jalankan semua cek di CLAUDE.md dan tunjukkan hasilnya. Sebutkan yang belum
+terpenuhi atau belum bisa dites. Centang kriteria yang terbukti, lalu buat commit.
+```
+
+---
+
+## Tahap 0: Kerangka repo
+
+```
+Baca CLAUDE.md, docs/01-arsitektur.md, dan Tahap 0 di docs/06-tahapan.md.
+Buat kerangka monorepo: module Go dengan dua binary yang hanya mendukung
+perintah version, proyek Flutter Android dan iOS di app/, .gitignore untuk
+semua rahasia di CLAUDE.md, dan GitHub Actions untuk cek Go dan Flutter.
+Pindahkan design/aveska_tokens.dart ke app/lib/theme/ dan sesuaikan
+design/export_tokens.py supaya menulis ke sana. Jangan buat fitur lain.
+```
+
+- [ ] Dua binary terbangun untuk amd64 dan arm64
+- [ ] `flutter analyze` lolos, termasuk file token
+- [ ] CI hijau dan tidak ada rahasia di repo
+
+## Tahap 1: Inti collector
+
+```
+Baca CLAUDE.md, docs/02-kontrak-data.md, dan docs/03-collector.md.
+Kerjakan Tahap 1: pembaca CPU, RAM, disk, jaringan, load, dan service;
+penyimpanan SQLite; perintah serve; serta query snapshot, history, dan
+version. Tulis tes dari fixture /proc dan cocokkan output dengan contracts/.
+Belum ada installer, watcher, atau pembaca log. Isi bagian yang belum ada
+dengan null atau daftar kosong sesuai kontrak.
+```
+
+- [ ] `snapshot` dan `history` sesuai kontrak
+- [ ] Query di luar daftar ditolak
+- [ ] Angka RAM dan disk sebanding dengan `free` dan `df`
+- [ ] Data lama terhapus dan database terkunci tidak mematikan proses
+
+## Tahap 2: Pemasangan aman
+
+```
+Baca docs/01-arsitektur.md bagian keamanan dan docs/03-collector.md.
+Kerjakan Tahap 2: install, uninstall, key, doctor, dan service systemd,
+semuanya dengan --dry-run dan aman diulang. Buat tes integrasi di container
+bersystemd dengan sshd. Buktikan key HP hanya bisa menjalankan query.
+Jangan mengubah sshd_config atau firewall, cukup beri tahu admin.
+Tambahkan workflow GitHub Releases dengan binary dan SHA256SUMS.
+```
+
+- [ ] `ssh aveska@host snapshot` berhasil dengan key khusus
+- [ ] Shell, SFTP, dan port forwarding ditolak
+- [ ] Collector hidup lagi setelah reboot dan setelah dimatikan paksa
+- [ ] Pemakaian RAM dan CPU diukur di VPS percobaan
+- [ ] Pasang ulang tidak menghapus key atau data; uninstall bersih
+
+## Tahap 3: Watcher dasar
+
+```
+Baca docs/02-kontrak-data.md dan docs/04-watcher.md. Kerjakan Tahap 3:
+penyimpanan, token VPS, heartbeat, aturan VPS mati, RAM, dan disk, siklus
+alert, serta Telegram. Di collector, tambahkan perintah watcher dan
+pengiriman heartbeat ke beberapa watcher. Pakai jam palsu dalam tes.
+Buat panduan pemasangan dengan Caddy.
+```
+
+- [ ] Matikan collector: satu alert setelah sekitar 3 menit, satu pesan saat pulih
+- [ ] Restart watcher tidak membuat alert palsu
+- [ ] Dua watcher menerima heartbeat dari VPS yang sama
+- [ ] Token tersimpan sebagai hash
+
+## Tahap 4: Uptime dan aturan
+
+```
+Kerjakan Tahap 4 dari docs/04-watcher.md: checker URL, SSL, service berhenti,
+penggabungan alert app saat VPS mati, jam tenang yang default mati, mute,
+pairing HP, dan seluruh API untuk token HP di docs/02-kontrak-data.md.
+Uji konflik revisi konfigurasi dan token yang dicabut.
+```
+
+- [ ] App dinyatakan mati setelah 3 kegagalan, bukan 1
+- [ ] Jam tenang hanya meloloskan `critical`
+- [ ] Endpoint HP menolak token VPS, dan sebaliknya
+- [ ] Ada cara mengawasi watcher sendiri
+
+## Tahap 5: UI Flutter
+
+```
+Baca CLAUDE.md dan docs/05-mobile-app.md, lalu pelajari design/index.html.
+Kerjakan Tahap 5: tema, komponen, navigasi, dan semua layar dengan
+repository palsu dari contracts/. Mulai dari ResourceCard dan layar utama,
+lalu berhenti dan tunjukkan tangkapan layarnya sebelum lanjut. Cocokkan
+jarak, hierarki, dan alur dengan prototipe. Sertakan keadaan loading,
+kosong, error, dan offline.
+```
+
+- [ ] Semua layar prototipe ada, mode terang dan gelap
+- [ ] Kartu selebar layar dengan jarak sesuai CLAUDE.md
+- [ ] Aman di lebar 360 dan ukuran teks 200%
+- [ ] Tidak ada nilai visual yang ditulis langsung
+
+Kalau tersedia di Claude Code-mu, pakai skill `native-mobile-ui-engineer` untuk tahap ini.
+
+## Tahap 6: Koneksi SSH asli
+
+```
+Kerjakan Tahap 6 dari docs/05-mobile-app.md: ServerRepo lewat dartssh2,
+penyimpanan key, verifikasi host key, satu koneksi per VPS, polling saat
+aplikasi di depan, cache data terakhir, dan pesan kegagalan sesuai tabel.
+Cek API dartssh2 versi yang dipasang. Uji dengan sshd di container.
+```
+
+- [ ] Data VPS percobaan tampil di HP lewat IP publik
+- [ ] VPS yang sama terbaca lewat Tailscale
+- [ ] Host key berubah memblokir koneksi
+- [ ] Koneksi ditutup saat aplikasi di belakang dan pulih saat dibuka
+
+## Tahap 7: Pengaturan lengkap
+
+```
+Kerjakan Tahap 7: database lokal, workspace, tambah/ubah/hapus VPS dan app,
+wizard lima langkah, pembuatan dan impor SSH key, penggantian key bertahap,
+serta kunci biometrik. Buktikan public key hasil aplikasi diterima OpenSSH.
+```
+
+- [ ] VPS baru bisa ditambahkan dari awal hanya dengan aplikasi dan terminal
+- [ ] Jalur "collector sudah ada" berhasil dengan HP kedua
+- [ ] Private key tidak muncul di log, backup, atau tangkapan data watcher
+- [ ] Penggantian key tidak memutus akses
+
+## Tahap 8: Watcher di aplikasi dan push
+
+```
+Kerjakan Tahap 8: pairing, sinkronisasi konfigurasi dengan penanganan 409,
+daftar alert, mute, riwayat uptime, jam tenang, token VPS, dan FCM di
+aplikasi serta watcher. Telegram tetap menjadi cadangan. Siapkan daftar
+langkah Firebase yang harus saya lakukan sendiri.
+```
+
+- [ ] Push masuk saat aplikasi ditutup dan membuka detail yang benar
+- [ ] VPS mati menampilkan kondisi terakhir
+- [ ] Aplikasi tetap berguna tanpa watcher
+- [ ] Konfigurasi pulih di HP baru tanpa private key lama
+
+## Tahap 9: Deteksi anomali
+
+```
+Kerjakan Tahap 9 dari docs/03-collector.md: login SSH, OOM, error Laravel
+dan WordPress, tanda queue dan scheduler, serta statistik nginx. Kerjakan
+satu sumber sampai selesai sebelum pindah. Sensor data sebelum disimpan dan
+uji rotasi log. Lonjakan trafik terakhir, karena butuh data pembanding.
+```
+
+- [ ] Log dari `sshd` dan `sshd-session` terbaca
+- [ ] Error yang sama menjadi satu kelompok dan data sensitif tersensor
+- [ ] Log besar tidak menaikkan CPU secara berarti
+- [ ] Lonjakan trafik diuji dengan log buatan, bukan menyerang server
+
+## Tahap 10: Rilis dan uji lapangan
+
+```
+Kerjakan Tahap 10: tinjau keamanan semua input dan rahasia, tulis panduan
+pasang, perbarui, dan hapus, buat rilis bertag, serta bangun APK bertanda
+tangan. Buat daftar uji lapangan. Jangan memasang apa pun di server client.
+```
+
+- [ ] Berjalan seminggu di VPS sendiri tanpa alert palsu yang mengganggu
+- [ ] Rekan bisa memasang sendiri hanya dari panduan
+- [ ] Pembaruan binary mempertahankan data dan konfigurasi
+- [ ] Keystore APK dicadangkan di tempat aman
+- [ ] Baru setelah itu dipasang di server client, dengan izin
+
+## Ditunda
+
+Restart service dari HP, ekspor konfigurasi terenkripsi, widget layar utama, pemantauan container Docker, dan rilis iOS.

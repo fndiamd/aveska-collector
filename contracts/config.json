@@ -1,0 +1,59 @@
+{
+  "v": 1,
+  "revision": 7,
+  "timezone": "Asia/Jakarta",
+  "quiet": {
+    "enabled": false,
+    "from": "22:00",
+    "to": "07:00",
+    "workspaceIds": [
+      "w1",
+      "w2"
+    ]
+  },
+  "limits": {
+    "ram": 90,
+    "disk": 80
+  },
+  "workspaces": [
+    {
+      "id": "w1",
+      "name": "Kerjaan utama"
+    },
+    {
+      "id": "w2",
+      "name": "Client A"
+    }
+  ],
+  "servers": [
+    {
+      "id": "s1",
+      "workspaceId": "w1",
+      "name": "db-prod-1",
+      "mode": "ssh",
+      "host": "203.0.113.10",
+      "port": 22,
+      "user": "aveska"
+    }
+  ],
+  "apps": [
+    {
+      "id": "a1",
+      "workspaceId": "w1",
+      "serverId": "s1",
+      "collectorApp": "portal-data",
+      "name": "Portal data",
+      "url": "https://data.example.com",
+      "healthPath": "/up"
+    },
+    {
+      "id": "a2",
+      "workspaceId": "w2",
+      "serverId": null,
+      "collectorApp": null,
+      "name": "Landing page",
+      "url": "https://promo.example.net",
+      "healthPath": "/"
+    }
+  ]
+}
