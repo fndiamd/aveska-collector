@@ -39,7 +39,7 @@ Kode: `unknown_command`, `invalid_argument`, `not_found`, `unavailable`.
 - `invalid_argument`: jumlah argumen salah, nilai di luar daftar, atau ada spasi ganda, tab, dan karakter lain.
 - `unavailable`: collector belum menyimpan sampel atau database tidak bisa dibaca.
 
-Sampai pembaca log ada (Tahap 9), `security` berisi `null`, `apps` berupa daftar kosong, dan `errors <app>` menjawab `not_found`.
+Sampai pembaca log ada (Tahap 9), semua field di `security` bernilai `null`, `apps` berupa daftar kosong, dan `errors <app>` menjawab `not_found`.
 
 Polling cukup memakai `snapshot` pada satu koneksi SSH yang tetap terbuka. Data berubah tiap 60 detik, jadi `sampledAt` ditampilkan sebagai waktu data, bukan waktu polling.
 
