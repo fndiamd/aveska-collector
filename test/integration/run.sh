@@ -35,7 +35,7 @@ c() { docker exec "$NAME" "$@"; }
 SSH_OPTS=(-p "$PORT" -o UserKnownHostsFile="$WORK/known_hosts" -o StrictHostKeyChecking=accept-new
 	-o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes -o ControlMaster=no -o LogLevel=ERROR)
 # ssh_as KEY [ssh args...] connects as aveska with one key.
-ssh_as() { local key=$1; shift; ssh -i "$WORK/$key" "${SSH_OPTS[@]}" "$@" aveska@127.0.0.1; }
+ssh_as() { local key=$1; shift; ssh -i "$WORK/$key" "${SSH_OPTS[@]}" aveska@127.0.0.1 "$@"; }
 hp() { ssh_as id "$@"; }
 
 wait_systemd() {
