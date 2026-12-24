@@ -135,8 +135,10 @@ func (h *Host) run(ctx context.Context, name string, args ...string) error {
 
 // lock takes an exclusive lock so two admin commands do not race on the same
 // files. The returned function releases it.
-func (h *Host) lock() (func(), error) {
-	p := h.P(LockPath)
+func (h *Host) lock() (func(), error) { return h.lockAt(LockPath) }
+
+func (h *Host) lockAt(path string) (func(), error) {
+	p := h.P(path)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return nil, err
 	}

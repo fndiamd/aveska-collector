@@ -1,5 +1,7 @@
-// Package api is the watcher's HTTP API. This stage serves the collector
-// side: POST /v1/heartbeat with a VPS token, and the public GET /healthz.
+// Package api is the watcher's HTTP API from docs/02-kontrak-data.md: the
+// collector side with VPS tokens, the phone side with phone tokens, and the
+// public GET /healthz. A VPS token is never accepted where a phone token is
+// expected, and the other way round.
 package api
 
 import (
@@ -20,25 +22,55 @@ import (
 // MaxBody bounds a request body.
 const MaxBody = 256 << 10
 
-// Handler serves the API.
-type Handler struct {
-	st          *watchdb.Store
-	onHeartbeat func(ctx context.Context, serverID string, applied bool) error
-	now         func() time.Time
-	log         *slog.Logger
-	mux         *http.ServeMux
+// Deps are what the handler needs from the rest of the watcher. Only Store
+// is required.
+type Deps struct {
+	Store *watchdb.Store
+	// OnHeartbeat runs after each stored heartbeat.
+	OnHeartbeat func(ctx context.Context, serverID string, hb *contract.Heartbeat, applied bool) error
+	// OnConfig runs after the phone saved a configuration.
+	OnConfig func()
+	// Health reports why the watcher is not working, nil when it is.
+	Health func() error
+	// Notify queues a test notification; nil means no channel is set up.
+	Notify func(ctx context.Context, text string) error
+	// Timezone is the default of a configuration not saved yet.
+	Timezone string
+	Now      func() time.Time
+	Log      *slog.Logger
 }
 
-// New returns the API handler. onHeartbeat runs after each stored heartbeat.
-func New(st *watchdb.Store, onHeartbeat func(ctx context.Context, serverID string, applied bool) error, now func() time.Time, log *slog.Logger) *Handler {
-	if now == nil {
-		now = time.Now
+// Handler serves the API.
+type Handler struct {
+	Deps
+	mux  *http.ServeMux
+	pair *limiter
+}
+
+// New returns the API handler.
+func New(d Deps) *Handler {
+	if d.Now == nil {
+		d.Now = time.Now
 	}
-	h := &Handler{st: st, onHeartbeat: onHeartbeat, now: now, log: log, mux: http.NewServeMux()}
+	if d.Timezone == "" {
+		d.Timezone = "UTC"
+	}
+	h := &Handler{Deps: d, mux: http.NewServeMux(), pair: newLimiter(PairPerMinute, time.Minute, d.Now)}
 	h.mux.HandleFunc("GET /healthz", h.healthz)
 	h.mux.HandleFunc("POST /v1/heartbeat", h.heartbeat)
+	h.mux.HandleFunc("POST /v1/events", h.events)
+	h.mux.HandleFunc("POST /v1/pair", h.pairDevice)
+	h.mux.HandleFunc("GET /v1/config", h.phone(h.getConfig))
+	h.mux.HandleFunc("PUT /v1/config", h.phone(h.putConfig))
+	h.mux.HandleFunc("POST /v1/servers/{id}/token", h.phone(h.serverToken))
+	h.mux.HandleFunc("GET /v1/state", h.phone(h.state))
+	h.mux.HandleFunc("GET /v1/apps/{id}/history", h.phone(h.appHistory))
+	h.mux.HandleFunc("GET /v1/alerts", h.phone(h.alerts))
+	h.mux.HandleFunc("POST /v1/alerts/{id}/mute", h.phone(h.mute))
+	h.mux.HandleFunc("PUT /v1/device/push", h.phone(h.devicePush))
+	h.mux.HandleFunc("POST /v1/test-notification", h.phone(h.testNotification))
 	h.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotFound, "not_found", "Alamat tidak dikenal")
+		writeError(w, http.StatusNotFound, CodeNotFound, "Alamat tidak dikenal")
 	})
 	return h
 }
@@ -48,8 +80,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mux.ServeHTTP(w, r)
 }
 
+// healthz answers "ok", or 503 when the watcher is stuck, so an outside
+// monitor notices a watcher that runs but no longer judges rules.
 func (h *Handler) healthz(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if h.Health != nil {
+		if err := h.Health(); err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte("tidak sehat: " + err.Error()))
+			return
+		}
+	}
 	w.Write([]byte("ok"))
 }
 
@@ -57,7 +98,10 @@ func (h *Handler) healthz(w http.ResponseWriter, r *http.Request) {
 const (
 	CodeUnauthorized    = "unauthorized"
 	CodeInvalidArgument = contract.CodeInvalidArgument
+	CodeNotFound        = contract.CodeNotFound
+	CodeConflict        = "conflict"
 	CodeTooLarge        = "too_large"
+	CodeTooMany         = "too_many_requests"
 	CodeUnavailable     = contract.CodeUnavailable
 )
 
@@ -75,13 +119,17 @@ func (h *Handler) vpsServer(w http.ResponseWriter, r *http.Request) (string, boo
 		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "Token tidak ada")
 		return "", false
 	}
-	id, err := h.st.ServerByToken(r.Context(), token.Hash(t))
+	if !token.HasPrefix(t, token.PrefixVPS) {
+		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "Token ini bukan token VPS")
+		return "", false
+	}
+	id, err := h.Store.ServerByToken(r.Context(), token.Hash(t))
 	if errors.Is(err, watchdb.ErrNotFound) {
 		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "Token tidak dikenal atau sudah dicabut")
 		return "", false
 	}
 	if err != nil {
-		h.log.Error("token lookup", "err", err)
+		h.Log.Error("token lookup", "err", err)
 		writeError(w, http.StatusServiceUnavailable, CodeUnavailable, "Watcher sedang bermasalah")
 		return "", false
 	}
@@ -89,7 +137,7 @@ func (h *Handler) vpsServer(w http.ResponseWriter, r *http.Request) (string, boo
 }
 
 func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
-	received := h.now().Unix()
+	received := h.Now().Unix()
 	id, ok := h.vpsServer(w, r)
 	if !ok {
 		return
@@ -113,7 +161,7 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	applied, err := h.st.SaveHeartbeat(r.Context(), id, watchdb.Heartbeat{
+	applied, err := h.Store.SaveHeartbeat(r.Context(), id, watchdb.Heartbeat{
 		ReceivedAt: received,
 		SampledAt:  hb.SampledAt,
 		Collector:  hb.Collector,
@@ -123,16 +171,37 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		Raw:        raw,
 	})
 	if err != nil {
-		h.log.Error("save heartbeat", "server", id, "err", err)
+		h.Log.Error("save heartbeat", "server", id, "err", err)
 		writeError(w, http.StatusServiceUnavailable, CodeUnavailable, "Watcher sedang bermasalah")
 		return
 	}
 	// The heartbeat is stored; a rule error is logged, not reported to the
 	// collector, which could do nothing about it.
-	if h.onHeartbeat != nil {
-		if err := h.onHeartbeat(r.Context(), id, applied); err != nil {
-			h.log.Error("judge heartbeat", "server", id, "err", err)
+	if h.OnHeartbeat != nil {
+		if err := h.OnHeartbeat(r.Context(), id, &hb, applied); err != nil {
+			h.Log.Error("judge heartbeat", "server", id, "err", err)
 		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// events accepts the batch so collectors can already send it. The rules
+// that use events (logins, new errors) arrive with the log readers.
+func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.vpsServer(w, r); !ok {
+		return
+	}
+	raw, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var batch struct {
+		V      int               `json:"v"`
+		Events []json.RawMessage `json:"events"`
+	}
+	if err := json.Unmarshal(raw, &batch); err != nil || batch.V != buildinfo.ContractVersion {
+		writeError(w, http.StatusBadRequest, CodeInvalidArgument, "Event tidak sesuai kontrak v1")
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

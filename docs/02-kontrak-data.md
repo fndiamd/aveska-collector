@@ -56,11 +56,22 @@ Semua lewat HTTPS dengan `Authorization: Bearer <token>`.
 
 Setiap event punya `id` unik. Watcher mengabaikan `id` yang sudah diterima, jadi collector aman mengirim ulang.
 
-Token VPS berbentuk `vps_` diikuti 43 karakter base64url (256 bit acak). Watcher hanya menyimpan hash SHA-256-nya. VPS pengirim ditentukan dari token, bukan dari isi permintaan, jadi token VPS A tidak bisa mengirim data untuk VPS B. Sampai API HP ada (Tahap 4), token dibuat dengan `sudo aveska-watcher server token <id>`.
+Token VPS berbentuk `vps_` diikuti 43 karakter base64url (256 bit acak). Watcher hanya menyimpan hash SHA-256-nya. VPS pengirim ditentukan dari token, bukan dari isi permintaan, jadi token VPS A tidak bisa mengirim data untuk VPS B. Token dibuat dari aplikasi lewat `POST /v1/servers/{id}/token` atau dengan `sudo aveska-watcher server token <id>`.
 
 - `POST /v1/heartbeat` menjawab `204` tanpa isi. Isi dibatasi 256 KB.
 - Watcher memakai waktu terimanya sendiri untuk menilai VPS mati, bukan `sampledAt`. Heartbeat yang terlambat atau dobel tetap menandai VPS hidup, tetapi nilainya hanya dipakai kalau `sampledAt` lebih baru dari yang tersimpan.
-- Gagal dijawab dengan JSON yang sama seperti error query: `{"v": 1, "error": {"code": "...", "message": "..."}}`. Kode: `unauthorized` (401, token tidak ada, salah, atau dicabut), `invalid_argument` (400, bukan JSON, `v` bukan 1, `sampledAt` kosong, atau persen di luar 0-100), `too_large` (413), `not_found` (404), `unavailable` (503).
+- `POST /v1/events` menjawab `204`. Sampai pembaca log ada (Tahap 9), isinya hanya diperiksa bentuknya dan belum dinilai.
+- Gagal dijawab dengan JSON yang sama seperti error query: `{"v": 1, "error": {"code": "...", "message": "..."}}`. Kode di bawah berlaku untuk semua endpoint watcher.
+
+| Kode | HTTP | Arti |
+|---|---|---|
+| `unauthorized` | 401 | Token tidak ada, salah, dicabut, atau jenisnya salah; kode pairing salah |
+| `invalid_argument` | 400 | Bukan JSON, `v` bukan 1, atau nilai di luar batas |
+| `not_found` | 404 | Alamat, VPS, app, atau alert tidak dikenal |
+| `conflict` | 409 | Alert sudah pulih saat di-mute |
+| `too_large` | 413 | Isi lebih dari 256 KB |
+| `too_many_requests` | 429 | Percobaan pairing lebih dari 20 per menit |
+| `unavailable` | 503 | Watcher sedang bermasalah, atau Telegram belum diatur untuk notifikasi uji |
 
 ### Token HP
 
@@ -69,17 +80,37 @@ Token VPS berbentuk `vps_` diikuti 43 karakter base64url (256 bit acak). Watcher
 | `POST /v1/pair` | Tukar kode pairing dengan token HP; satu-satunya endpoint HP tanpa token; lihat `pair.json` |
 | `GET /v1/config` | Ambil konfigurasi, berguna saat ganti HP |
 | `PUT /v1/config` | Simpan konfigurasi, lihat `config.json` |
-| `POST /v1/servers/{id}/token` | Buat atau ganti token VPS; ditampilkan sekali |
+| `POST /v1/servers/{id}/token` | Buat atau ganti token VPS; ditampilkan sekali; lihat `server-token.json` |
 | `GET /v1/state` | Status terakhir semua VPS dan app, lihat `state.json` |
 | `GET /v1/apps/{id}/history?range=24h` | Riwayat uptime dan waktu respons; lihat `app-history.json` |
 | `GET /v1/alerts?before=<id>&limit=50` | Daftar alert, terbaru dulu; lihat `alerts.json` |
-| `POST /v1/alerts/{id}/mute` | `{"minutes": 30}`; `0` untuk membunyikan lagi |
+| `POST /v1/alerts/{id}/mute` | `{"v": 1, "minutes": 30}`; `0` untuk membunyikan lagi |
 | `PUT /v1/device/push` | Simpan token FCM |
 | `POST /v1/test-notification` | Kirim notifikasi uji |
 
-`GET /healthz` publik dan hanya mengembalikan `ok`.
+`GET /healthz` publik. Jawabannya `ok`, atau `503` dengan alasan singkat kalau aturan tidak dinilai lebih dari 90 detik atau database tidak menjawab.
 
-`PUT /v1/config` menyertakan `revision` terakhir yang diketahui. Kalau berbeda, watcher menjawab `409` dengan konfigurasi terbaru supaya perubahan dari HP lain tidak tertimpa.
+Token HP berbentuk `dev_` diikuti 43 karakter base64url dan disimpan sebagai hash, sama seperti token VPS. Awalan menentukan jenisnya: token VPS ditolak di endpoint HP dan token HP ditolak di endpoint VPS, keduanya dengan `401`. Token yang dicabut dengan `sudo aveska-watcher revoke <id>` langsung ditolak di permintaan berikutnya.
+
+**Pairing.** `sudo aveska-watcher pair` membuat kode 6 angka yang berlaku 10 menit dan sekali pakai. Kode baru menggantikan kode lama. Setelah 5 kode salah, kode yang aktif dihapus. `POST /v1/pair` dibatasi 20 permintaan per menit untuk semua pengirim. `deviceName` 1-60 karakter. Jawaban berisi `deviceId` (`d` diikuti angka) dan token HP, yang hanya dikirim sekali.
+
+**Konfigurasi.** Sebelum aplikasi menyimpan apa pun, `GET /v1/config` menjawab konfigurasi bawaan dengan `revision: 0`, jam tenang mati, batas 90 dan 80, dan daftar kosong. `PUT /v1/config` menyertakan `revision` terakhir yang diketahui. Kalau sama dengan milik watcher, konfigurasi disimpan dengan `revision` bertambah satu dan dijawab `200` dengan isi tersimpan. Kalau berbeda, watcher menjawab `409` dengan isi sama seperti `GET /v1/config`, jadi perubahan dari HP lain tidak tertimpa. Field yang tidak dikenal watcher ikut disimpan dan dikembalikan apa adanya.
+
+Watcher memeriksa: `v` 1, zona waktu dikenal, jam tenang `HH:MM` dengan mulai dan selesai berbeda, batas RAM dan disk 10-99, id `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` tanpa dobel, setiap `workspaceId` dan `serverId` merujuk ke yang ada, nama 1-80 karakter satu baris, URL app `http` atau `https` tanpa nama pengguna dan password, dan `healthPath` kosong atau diawali `/`. Maksimal 500 workspace, VPS, dan app.
+
+VPS dan app yang hilang dari konfigurasi baru berhenti dipantau: token, status, dan riwayat ceknya dihapus, dan alert aktifnya ditutup tanpa pesan. VPS yang didaftarkan hanya lewat `server token` di terminal tidak tersentuh. Nama VPS di pesan alert mengikuti konfigurasi.
+
+**Token VPS dari HP.** `POST /v1/servers/{id}/token` hanya untuk id yang ada di konfigurasi tersimpan; selain itu `404`. Token lama langsung tidak berlaku.
+
+**Status.** `GET /v1/state` hanya memuat VPS yang pernah mengirim heartbeat dan app yang pernah dicek. Status `down` kalau ada alert `critical` yang `firing`, `warning` kalau ada alert lain yang `firing` atau cek terakhir app gagal, dan `ok` selain itu. `uptime24h` adalah persen cek berhasil dalam 24 jam, satu desimal. `sslExpiresAt` adalah masa berlaku sertifikat terakhir yang terbaca. `error` memakai jenis error checker: `dns`, `tls`, `timeout`, `connect`, atau `http`.
+
+**Riwayat app.** `range` `24h`, `7d`, atau `30d`, dengan `stepSec` 3600, 21600, dan 86400. Titik dimulai di kelipatan `stepSec`. `uptime` adalah persen cek berhasil di bucket itu, `latencyMs` rata-rata cek yang berhasil atau `null`. Bucket tanpa cek tidak dikirim.
+
+**Alert.** `id` berbentuk `al` diikuti angka. Daftar hanya memuat alert `firing` dan `resolved`; alert `pending` belum ditampilkan. `limit` 1-100. `nextBefore` berisi id untuk halaman berikutnya atau `null`. `target.type` adalah `server` atau `app`. Alert service berhenti memakai target `server` dengan nama service di judul. `mutedUntil` bernilai `null` setelah waktunya lewat.
+
+**Mute.** `minutes` 0-10080 (7 hari). Mute hanya menahan pengingat alert `critical`; pesan pulih tetap dikirim. Jawaban `200` berisi `{"v": 1, "alert": {...}}` dengan bentuk satu alert di `alerts.json`. Alert yang sudah pulih dijawab `409`.
+
+**Push dan uji.** `PUT /v1/device/push` menerima `{"v": 1, "token": "..."}` dan menjawab `204`; `token: null` menghapusnya. Token FCM baru dipakai di Tahap 8. `POST /v1/test-notification` mengantrekan pesan `[TES]` ke Telegram dan menjawab `202`.
 
 ## Aturan alert
 
@@ -108,12 +139,14 @@ Batas RAM dan disk bisa diubah di aplikasi. Lonjakan trafik baru dinilai setelah
 - Satu alert aktif per aturan dan target. Hanya alert `critical` yang diingatkan ulang, tiap 30 menit selama masih `firing` dan tidak di-mute. Alert lain dikirim sekali.
 - `pending` hanya dipakai aturan yang punya durasi, seperti RAM 5 menit. Kalau nilainya turun sebelum durasi habis, alert `pending` dihapus tanpa jejak. Aturan tanpa durasi langsung `firing`.
 - Kirim satu pesan saat pulih. Untuk RAM dan disk, pulih setelah turun 5 poin di bawah batas supaya tidak berulang.
-- Kalau VPS mati, app di VPS itu digabung ke alert VPS.
+- Kalau VPS mati, app di VPS itu digabung ke alert VPS. Pesan VPS mati menyebut app di VPS itu. Alert app ditahan sejak VPS-nya terlambat mengirim heartbeat 90 detik, karena cek URL bisa gagal lebih dulu daripada aturan VPS mati. Kalau VPS hidup lagi dan app masih mati, alert app dikirim saat itu. Kalau app pulih bersama VPS, tidak ada pesan app.
 - Setelah watcher menyala, tunggu 3 menit sebelum menilai VPS mati dan sebelum mengirim pengingat. Alert dan antrean pesan tersimpan di SQLite, jadi restart tidak mengirim ulang pesan lama.
 - VPS yang belum pernah mengirim heartbeat belum dinilai.
 - Pesan yang gagal dikirim diulang berurutan dengan jeda 30 detik yang berlipat dua sampai 30 menit, lalu dibuang setelah 24 jam.
-- Kalau semua cek URL gagal bersamaan, cek dulu koneksi watcher sendiri.
+- Kalau cek URL gagal, watcher memastikan dulu koneksinya sendiri dengan membuka koneksi TCP ke `NET_CHECK` (bawaan `1.1.1.1:443` dan `8.8.8.8:443`, hasilnya diingat 30 detik). Kalau watcher sendiri offline, kegagalan itu tidak dihitung.
+- Service berhenti memakai dua sampel heartbeat yang diterapkan berturut-turut: sampel pertama membuka alert `pending`, sampel kedua membuatnya `firing`. Service yang `active: null` tidak mengubah apa pun. Service yang hilang dari heartbeat ditutup tanpa pesan.
+- Queue dan scheduler, login, OOM, error aplikasi, 5xx, dan lonjakan trafik dinilai mulai Tahap 9, setelah pembaca log ada.
 
 ### Jam tenang
 
-Mati secara default. Saat aktif, hanya `critical` yang dikirim untuk workspace terpilih. Alert lain tetap tercatat dan dirangkum saat jam tenang selesai, kalau masih aktif. Zona waktu mengikuti konfigurasi, dan rentang boleh melewati tengah malam.
+Mati secara default. Saat aktif, hanya `critical` yang dikirim untuk workspace terpilih. Alert lain tetap tercatat dan dirangkum saat jam tenang selesai, kalau masih aktif: satu alert dikirim seperti biasa, beberapa alert menjadi satu pesan `[RINGKASAN]`. Alert yang muncul dan pulih di dalam jam tenang tidak mengirim pesan apa pun. Zona waktu mengikuti konfigurasi, dan rentang boleh melewati tengah malam. VPS yang hanya didaftarkan lewat terminal tidak punya workspace, jadi tidak ikut jam tenang.

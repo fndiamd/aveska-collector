@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fndiamd/aveska-collector/internal/contract"
 	"github.com/fndiamd/aveska-collector/internal/contracttest"
 	"github.com/fndiamd/aveska-collector/internal/watcher/token"
 	"github.com/fndiamd/aveska-collector/internal/watcher/watchdb"
@@ -55,12 +56,12 @@ func setup(t *testing.T) (*httptest.Server, *watchdb.Store, map[string]string, *
 	}
 	c := &calls{}
 	now := time.Unix(1798109430, 0)
-	h := New(st, func(_ context.Context, id string, applied bool) error {
+	h := New(Deps{Store: st, OnHeartbeat: func(_ context.Context, id string, _ *contract.Heartbeat, applied bool) error {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.list = append(c.list, judged{id, applied})
 		return nil
-	}, func() time.Time { return now }, quiet)
+	}, Now: func() time.Time { return now }, Log: quiet})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return srv, st, toks, c

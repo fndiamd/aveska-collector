@@ -15,13 +15,16 @@ Bisa disiapkan kapan saja sebelum uji akhir.
 | P5 | HP Android yang bisa memasang APK dari luar Play Store | Aplikasi, Tahap 6 dan seterusnya |
 | P6 | Akun Tailscale, dipasang di VPS percobaan, laptop, dan HP (opsional) | Kriteria Tailscale Tahap 6 |
 | P7 | Proyek Firebase; langkahnya disiapkan di Tahap 8 | Push, Tahap 8 |
+| P8 | Akun Healthchecks.io gratis (opsional, bisa diganti layanan serupa) | Mengawasi watcher, Tahap 4 |
 
 ## Uji yang tertunda
 
 | Tahap | Langkah | Kirim balik |
 |---|---|---|
 | 2 | Pasang collector rilis terbaru di P1 dengan `sudo aveska install --key "..."`, biarkan jalan minimal sehari | Output `sudo aveska doctor` (baris RAM dan CPU) |
-| 3 | Ikuti `07-panduan-watcher.md` langkah 1 sampai 7 di P2 dengan P3 dan P4 | Output `sudo aveska-watcher doctor` dan `sudo aveska doctor`, serta konfirmasi pesan `[KRITIS]` dan `[PULIH]` masuk Telegram |
+| 3 | Ikuti `07-panduan-watcher.md` langkah 1 sampai 8 di P2 dengan P3 dan P4 (sejak Tahap 4 dipasang dengan `install --domain`) | Output `sudo aveska-watcher doctor` dan `sudo aveska doctor`, serta konfirmasi pesan `[KRITIS]` dan `[PULIH]` masuk Telegram |
+| 4 | Ikuti langkah 9 panduan dengan P8, lalu `sudo systemctl stop aveska-watcher` selama 10 menit dan nyalakan lagi | Konfirmasi Healthchecks.io mengirim pemberitahuan watcher mati dan pulih |
+| 4 | `curl https://<P3>/healthz` dari laptop | Jawaban `ok` |
 | 6 | Impor key HP, tambahkan P1 lewat IP publik di aplikasi | Tangkapan layar data VPS di HP |
 | 6 | Tambahkan P1 lewat IP Tailscale (butuh P6) | Tangkapan layar data VPS di HP |
 

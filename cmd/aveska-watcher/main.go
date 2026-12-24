@@ -1,5 +1,5 @@
-// Command aveska-watcher receives heartbeats, judges alert rules, and sends
-// alerts to Telegram.
+// Command aveska-watcher receives heartbeats, checks app URLs, judges alert
+// rules, sends alerts to Telegram, and serves the phone API.
 package main
 
 import (
@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata" // the watcher VPS may lack zoneinfo for Asia/Jakarta
@@ -22,16 +23,24 @@ import (
 	"github.com/fndiamd/aveska-collector/internal/buildinfo"
 	"github.com/fndiamd/aveska-collector/internal/watcher/alerting"
 	"github.com/fndiamd/aveska-collector/internal/watcher/api"
+	"github.com/fndiamd/aveska-collector/internal/watcher/checker"
 	"github.com/fndiamd/aveska-collector/internal/watcher/notify"
+	"github.com/fndiamd/aveska-collector/internal/watcher/selfwatch"
 	"github.com/fndiamd/aveska-collector/internal/watcher/token"
 	"github.com/fndiamd/aveska-collector/internal/watcher/watchdb"
+	"github.com/fndiamd/aveska-collector/internal/watcher/wconfig"
 )
 
 const usage = `pemakaian:
   aveska-watcher serve
+  sudo aveska-watcher install --domain watcher.example.com [--dry-run]
   sudo aveska-watcher server token <id> [--name NAMA]
   sudo aveska-watcher server list
   sudo aveska-watcher server remove <id>
+  sudo aveska-watcher pair
+  sudo aveska-watcher devices
+  sudo aveska-watcher revoke <id>
+  sudo aveska-watcher backup <file>
   sudo aveska-watcher doctor
   sudo aveska-watcher test-telegram
   aveska-watcher version
@@ -85,6 +94,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runDoctor(args[1:], stdout, stderr)
 	case "test-telegram":
 		return runTestTelegram(args[1:], stdout, stderr)
+	case "install":
+		return runInstall(args[1:], stdout, stderr)
+	case "pair":
+		return runPair(args[1:], stdout, stderr)
+	case "devices":
+		return runDevices(args[1:], stdout, stderr)
+	case "revoke":
+		return runRevoke(args[1:], stdout, stderr)
+	case "backup":
+		return runBackup(args[1:], stdout, stderr)
 	}
 	fmt.Fprintln(stderr, usage)
 	return 2
@@ -92,22 +111,38 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 // settings are the values of the env file.
 type settings struct {
-	Listen        string
-	DB            string
-	TelegramToken string
-	TelegramChat  string
-	TelegramAPI   string
-	Timezone      string
+	Listen         string
+	DB             string
+	TelegramToken  string
+	TelegramChat   string
+	TelegramAPI    string
+	Timezone       string
+	PublicURL      string
+	HealthcheckURL string
+	NetCheck       []string
 }
 
 func settingsFrom(get func(string) string) settings {
 	s := settings{
-		Listen:        get("LISTEN"),
-		DB:            get("DB"),
-		TelegramToken: get("TELEGRAM_BOT_TOKEN"),
-		TelegramChat:  get("TELEGRAM_CHAT_ID"),
-		TelegramAPI:   get("TELEGRAM_API_URL"),
-		Timezone:      get("TIMEZONE"),
+		Listen:         get("LISTEN"),
+		DB:             get("DB"),
+		TelegramToken:  get("TELEGRAM_BOT_TOKEN"),
+		TelegramChat:   get("TELEGRAM_CHAT_ID"),
+		TelegramAPI:    get("TELEGRAM_API_URL"),
+		Timezone:       get("TIMEZONE"),
+		PublicURL:      strings.TrimRight(get("PUBLIC_URL"), "/"),
+		HealthcheckURL: get("HEALTHCHECK_URL"),
+	}
+	switch nc := strings.TrimSpace(get("NET_CHECK")); nc {
+	case "":
+		s.NetCheck = checker.DefaultProbeAddrs
+	case "off":
+	default:
+		for _, a := range strings.Split(nc, ",") {
+			if a = strings.TrimSpace(a); a != "" {
+				s.NetCheck = append(s.NetCheck, a)
+			}
+		}
 	}
 	if s.Listen == "" {
 		s.Listen = "127.0.0.1:8080"
@@ -128,11 +163,13 @@ func (s settings) telegram() *notify.Telegram {
 	return &notify.Telegram{BaseURL: s.TelegramAPI, Token: s.TelegramToken, ChatID: s.TelegramChat}
 }
 
+// HealthStale is how old the last rule tick may be before /healthz fails.
+const HealthStale = 6 * TickEvery
+
 // serve runs the watcher until ctx ends. ready, when set, receives the
 // listening address.
 func serve(ctx context.Context, s settings, log *slog.Logger, ready func(addr string)) error {
-	loc, err := time.LoadLocation(s.Timezone)
-	if err != nil {
+	if _, err := time.LoadLocation(s.Timezone); err != nil {
 		return fmt.Errorf("TIMEZONE %q: %w", s.Timezone, err)
 	}
 	st, err := watchdb.Open(ctx, s.DB)
@@ -148,9 +185,46 @@ func serve(ctx context.Context, s settings, log *slog.Logger, ready func(addr st
 		log.Warn("TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is empty: alerts are recorded but not sent")
 	}
 	disp := notify.NewDispatcher(st, sender, nil, log)
-	eng := alerting.New(alerting.Config{Store: st, Location: loc, Log: log, Wake: disp.Wake})
+	eng := alerting.New(alerting.Config{Store: st, Timezone: s.Timezone, Log: log, Wake: disp.Wake})
+	health := &selfwatch.Health{StaleAfter: HealthStale, Ping: st.Ping}
+	prober := &checker.Prober{Addrs: s.NetCheck}
+	client := checker.NewClient()
+	sched := &checker.Scheduler{
+		Apps: func(ctx context.Context) ([]wconfig.App, error) {
+			raw, _, err := st.Config(ctx)
+			if errors.Is(err, watchdb.ErrNotFound) {
+				return nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			cfg, err := wconfig.Parse(raw)
+			return cfg.Apps, err
+		},
+		Check:  client.Check,
+		Online: prober.Online,
+		Report: eng.OnCheck,
+		Log:    log,
+	}
+	deps := api.Deps{
+		Store:       st,
+		OnHeartbeat: eng.OnHeartbeat,
+		OnConfig:    sched.Wake,
+		Health:      health.Err,
+		Timezone:    s.Timezone,
+		Log:         log,
+	}
+	if sender != nil {
+		deps.Notify = func(ctx context.Context, text string) error {
+			if err := st.Enqueue(ctx, text, time.Now().Unix()); err != nil {
+				return err
+			}
+			disp.Wake()
+			return nil
+		}
+	}
 	srv := &http.Server{
-		Handler:           api.New(st, eng.OnHeartbeat, nil, log),
+		Handler:           api.New(deps),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -164,13 +238,29 @@ func serve(ctx context.Context, s settings, log *slog.Logger, ready func(addr st
 	}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
-	dispDone := make(chan struct{})
-	go func() { disp.Run(ctx); close(dispDone) }()
-	log.Info("watcher started", "version", buildinfo.Version, "listen", ln.Addr().String(), "db", s.DB, "telegram", sender != nil)
+	var bg sync.WaitGroup
+	bg.Go(func() { disp.Run(ctx) })
+	bg.Go(func() { sched.Run(ctx) })
+	if s.HealthcheckURL != "" {
+		p := &selfwatch.Pinger{URL: s.HealthcheckURL, Health: health.Err, Log: log}
+		bg.Go(func() { p.Run(ctx) })
+	}
+	log.Info("watcher started", "version", buildinfo.Version, "listen", ln.Addr().String(), "db", s.DB,
+		"telegram", sender != nil, "healthcheck", s.HealthcheckURL != "")
+
+	tick := func() {
+		if err := eng.Tick(ctx); err != nil {
+			if ctx.Err() == nil {
+				log.Error("judge rules", "err", err)
+			}
+			return
+		}
+		health.Beat()
+	}
+	tick()
 	if ready != nil {
 		ready(ln.Addr().String())
 	}
-
 	t := time.NewTicker(TickEvery)
 	defer t.Stop()
 	for {
@@ -179,15 +269,13 @@ func serve(ctx context.Context, s settings, log *slog.Logger, ready func(addr st
 			sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			srv.Shutdown(sctx)
-			<-dispDone
+			bg.Wait()
 			log.Info("watcher stopped")
 			return nil
 		case err := <-served:
 			return err
 		case <-t.C:
-			if err := eng.Tick(ctx); err != nil && ctx.Err() == nil {
-				log.Error("judge rules", "err", err)
-			}
+			tick()
 		}
 	}
 }
@@ -346,7 +434,11 @@ func runServer(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "VPS %s didaftarkan.\n", pos[1])
 		}
 		fmt.Fprintf(stdout, "Token ini hanya ditampilkan sekali:\n\n%s\n\n", tok)
-		fmt.Fprintf(stdout, "Di VPS yang dipantau, jalankan lalu tempel token di atas:\n  sudo aveska watcher add https://<alamat-watcher> --token-stdin\n")
+		addr := s.PublicURL
+		if addr == "" {
+			addr = "https://<alamat-watcher>"
+		}
+		fmt.Fprintf(stdout, "Di VPS yang dipantau, jalankan lalu tempel token di atas:\n  sudo aveska watcher add %s --token-stdin\n", addr)
 	case "remove":
 		if err := st.RemoveServer(ctx, pos[1], now.Unix()); errors.Is(err, watchdb.ErrNotFound) {
 			return fail(stderr, fmt.Errorf("VPS %s tidak terdaftar", pos[1]))

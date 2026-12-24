@@ -106,10 +106,14 @@ pairing HP, dan seluruh API untuk token HP di docs/02-kontrak-data.md.
 Uji konflik revisi konfigurasi dan token yang dicabut.
 ```
 
-- [ ] App dinyatakan mati setelah 3 kegagalan, bukan 1
-- [ ] Jam tenang hanya meloloskan `critical`
-- [ ] Endpoint HP menolak token VPS, dan sebaliknya
-- [ ] Ada cara mengawasi watcher sendiri
+- [x] App dinyatakan mati setelah 3 kegagalan, bukan 1
+- [x] Jam tenang hanya meloloskan `critical`
+- [x] Endpoint HP menolak token VPS, dan sebaliknya
+- [x] Ada cara mengawasi watcher sendiri
+
+App mati dibuktikan dua kali. `internal/watcher/alerting` memakai jam palsu: dua kegagalan tidak membuat alert, satu cek berhasil di tengah mengulang hitungan, dan kegagalan ketiga mengirim satu pesan. `test/integration/watcher.sh` mengecek URL sungguhan yang menolak koneksi; alert masuk setelah lebih dari 100 detik (tiga cek) dan hanya sekali. Jam tenang diuji dengan jam palsu di zona Asia/Jakarta melewati tengah malam: peringatan RAM, disk, dan service ditahan, alert `critical` app lolos, dan pukul 07:00 sisa alert aktif dikirim sebagai satu `[RINGKASAN]`. Workspace yang tidak dipilih dan jam tenang bawaan (mati) tetap mengirim seperti biasa. Penolakan token dibuktikan di `internal/watcher/api` untuk setiap endpoint HP, dan di tes integrasi untuk token VPS di `/v1/state`, token HP di `/v1/heartbeat`, dan token HP yang dicabut. Pengawasan watcher memakai `/healthz` yang menjawab 503 saat aturan macet atau database tidak menjawab, ditambah ping ke `HEALTHCHECK_URL` selama sehat (`internal/watcher/selfwatch`). Uji dengan akun Healthchecks.io sungguhan ada di `08-tugas-pemilik.md`.
+
+Juga selesai di tahap ini: konflik revisi konfigurasi (`409` dengan konfigurasi terbaru), kode pairing sekali pakai dengan batas 5 percobaan dan 20 permintaan per menit, SSL hampir habis, service berhenti 2 sampel, penggabungan alert app ke alert VPS, mute, batas RAM dan disk dari konfigurasi, serta perintah `install`, `pair`, `devices`, `revoke`, dan `backup`. Aturan berbasis log (queue, scheduler, login, error, trafik) menunggu Tahap 9. Layar pairing dan sinkronisasi di aplikasi menunggu Tahap 8.
 
 ## Tahap 5: UI Flutter
 

@@ -13,12 +13,17 @@ sudo aveska-watcher doctor
 sudo aveska-watcher test-telegram
 sudo aveska-watcher install --domain watcher.example.com
 sudo aveska-watcher pair            tampilkan kode sekali pakai, berlaku 10 menit
-aveska-watcher devices
+sudo aveska-watcher devices
 sudo aveska-watcher revoke <id>
-aveska-watcher backup <file>
+sudo aveska-watcher backup <file>
 ```
 
-Sejak Tahap 3 tersedia `serve`, `server`, `doctor`, dan `test-telegram`. `install`, `pair`, `devices`, `revoke`, dan `backup` belum ada; sampai itu, pasang dengan tangan mengikuti `07-panduan-watcher.md`. `serve` membaca pengaturan dari environment yang diisi systemd; perintah lain membaca `/etc/aveska-watcher/env` langsung, jadi jalankan dengan sudo. Perintah yang menulis database sebagai root mengembalikan pemilik file ke `aveska-watcher`.
+Semua perintah tersedia sejak Tahap 4. `serve` membaca pengaturan dari environment yang diisi systemd; perintah lain membaca `/etc/aveska-watcher/env` langsung, jadi jalankan dengan sudo. Perintah yang menulis database sebagai root mengembalikan pemilik file ke `aveska-watcher`.
+
+- `install --domain` membuat user `aveska-watcher`, `/etc/aveska-watcher/env` (`root:root` 600) kalau belum ada, binary, dan unit systemd, lalu menyalakan service. Mendukung `--dry-run` dan aman diulang. File env yang sudah ada tidak diubah kecuali `PUBLIC_URL`. Caddy tetap dipasang sendiri.
+- `pair` menampilkan kode 6 angka, alamat `PUBLIC_URL`, dan batas waktunya.
+- `devices` menampilkan id, nama, waktu terakhir terlihat, dan apakah push aktif. `revoke d3` mencabut satu HP.
+- `backup` menulis salinan database yang konsisten (`VACUUM INTO`) dengan izin 600. File env, termasuk token Telegram, tidak ikut.
 
 ## Komponen
 
@@ -30,7 +35,12 @@ Sejak Tahap 3 tersedia `serve`, `server`, `doctor`, dan `test-telegram`. `instal
 | Notifier | Telegram dan FCM, dengan kirim ulang |
 | SQLite | Konfigurasi, status, riwayat cek, dan alert |
 
-Checker mencatat status HTTP, waktu respons, jenis error (DNS, TLS, timeout, HTTP), dan masa berlaku sertifikat. Timeout 10 detik, maksimal 3 redirect, isi respons dibatasi. Status sukses 200-399 kecuali diatur lain. Kirim header `Cache-Control: no-cache` supaya CDN tidak menutupi masalah.
+Checker mencatat status HTTP, waktu respons, jenis error (`dns`, `tls`, `timeout`, `connect`, `http`), dan masa berlaku sertifikat. Timeout 10 detik, maksimal 3 redirect, isi respons dibatasi 64 KB. Setelah 3 redirect, jawaban terakhir dinilai apa adanya. Status sukses 200-399. Kirim header `Cache-Control: no-cache` supaya CDN tidak menutupi masalah.
+
+- URL yang dicek adalah `url` app ditambah `healthPath`, misalnya `https://data.example.com` dan `/up` menjadi `https://data.example.com/up`.
+- Setiap cek membuka koneksi baru, jadi DNS, TCP, dan TLS ikut terukur. Waktu respons dihitung sampai header jawaban diterima.
+- Masa berlaku sertifikat diambil dari handshake TLS pertama, yaitu milik host yang diatur.
+- Setiap app dicek sekitar tiap 60 detik dengan jeda acak sampai 10 detik, paling banyak 8 cek bersamaan. Daftar app dibaca ulang dari konfigurasi tiap 30 detik dan langsung setelah aplikasi menyimpan konfigurasi.
 
 Riwayat cek disimpan 30 hari, alert 90 hari.
 
@@ -53,13 +63,16 @@ Langkah lengkap ada di `07-panduan-watcher.md`. Unit systemd dan contoh file env
 
    ```
    LISTEN=127.0.0.1:8080
+   PUBLIC_URL=https://watcher.example.com
    TELEGRAM_BOT_TOKEN=
    TELEGRAM_CHAT_ID=
    TIMEZONE=Asia/Jakarta
+   HEALTHCHECK_URL=
+   NET_CHECK=
    FCM_PROJECT_ID=
    ```
 
-   `DB` mengganti lokasi database (bawaan `/var/lib/aveska-watcher/watcher.db`). `TELEGRAM_API_URL` hanya untuk tes integrasi.
+   `PUBLIC_URL` diisi `install`. `TIMEZONE` dipakai sampai aplikasi menyimpan konfigurasi. `HEALTHCHECK_URL` dan `NET_CHECK` dijelaskan di bagian pengawasan watcher dan `02-kontrak-data.md`. `DB` mengganti lokasi database (bawaan `/var/lib/aveska-watcher/watcher.db`). `TELEGRAM_API_URL` hanya untuk tes integrasi.
 
 6. Jalankan `sudo systemctl restart aveska-watcher`, lalu `aveska-watcher doctor`.
 7. Jalankan `sudo aveska-watcher pair` dan masukkan kodenya di aplikasi.
@@ -88,10 +101,13 @@ Hapus token HP kalau FCM menyatakannya tidak terdaftar. Kalau FCM gagal terus, k
 
 ## Siapa yang mengawasi watcher?
 
-Pakai salah satu:
+`/healthz` menjawab `503` kalau aturan tidak dinilai lebih dari 90 detik atau database tidak menjawab, jadi watcher yang hidup tetapi macet tetap ketahuan. Pakai salah satu:
 
-- Watcher mengirim ping ke layanan heartbeat luar seperti Healthchecks.io.
-- Satu VPS milikmu mengecek `/healthz` lewat timer dan mengirim Telegram setelah 3 kali gagal. Jangan taruh token Telegram di VPS client.
+- **Ping keluar.** Isi `HEALTHCHECK_URL` dengan URL ping layanan heartbeat seperti Healthchecks.io. Watcher memanggilnya tiap menit selama sehat. Kalau watcher mati, macet, atau VPS-nya putus, ping berhenti dan layanan itu mengirim alert lewat email atau Telegram. Ini cara yang disarankan.
+- **Saling mengawasi.** Kalau kamu dan rekan sama-sama punya watcher, tambahkan `https://watcher-rekan.example.com/healthz` sebagai app di konfigurasi milikmu, dan sebaliknya. Tiga kegagalan berturut-turut mengirim alert `critical` seperti app lain.
+- **Timer di VPS lain.** Satu VPS milikmu mengecek `/healthz` lewat timer dan mengirim Telegram setelah 3 kali gagal. Jangan taruh token Telegram di VPS client.
+
+`doctor` memberi peringatan kalau `HEALTHCHECK_URL` kosong.
 
 ## Tes wajib
 
@@ -102,3 +118,5 @@ Pakai salah satu:
 - Token VPS A tidak bisa mengirim data untuk VPS B. Token HP yang dicabut langsung ditolak.
 - Kode pairing hanya bisa dipakai sekali dan percobaannya dibatasi.
 - `PUT /v1/config` dengan revisi lama menghasilkan `409`.
+- App mati setelah 3 cek gagal berturut-turut, bukan 1.
+- Endpoint HP menolak token VPS, dan endpoint VPS menolak token HP.

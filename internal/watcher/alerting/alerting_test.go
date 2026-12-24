@@ -35,14 +35,6 @@ type harness struct {
 	seq   int64
 }
 
-func jakarta(t *testing.T) *time.Location {
-	loc, err := time.LoadLocation("Asia/Jakarta")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return loc
-}
-
 // newHarness starts a watcher at start (relative to t0) with a fresh
 // database and one server "s1" named db-prod-1.
 func newHarness(t *testing.T, start time.Duration) *harness {
@@ -65,7 +57,7 @@ func (h *harness) open() {
 	}
 	h.t.Cleanup(func() { st.Close() })
 	h.st = st
-	h.eng = New(Config{Store: st, Now: h.clock.now, Location: jakarta(h.t), Log: quiet, Wake: func() { h.wakes++ }})
+	h.eng = New(Config{Store: st, Now: h.clock.now, Timezone: "Asia/Jakarta", Log: quiet, Wake: func() { h.wakes++ }})
 }
 
 func (h *harness) restart() {
@@ -88,7 +80,7 @@ func (h *harness) beatSampled(sampledAt int64, ram, disk float64) bool {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	if err := h.eng.OnHeartbeat(h.ctx, "s1", applied); err != nil {
+	if err := h.eng.OnHeartbeat(h.ctx, "s1", nil, applied); err != nil {
 		h.t.Fatal(err)
 	}
 	return applied
@@ -132,7 +124,7 @@ func (h *harness) expect(want ...string) {
 
 func (h *harness) active(rule string) *watchdb.Alert {
 	h.t.Helper()
-	a, err := h.st.ActiveAlert(h.ctx, rule, TargetServer, "s1")
+	a, err := h.st.ActiveAlert(h.ctx, rule, TargetServer, "s1", "")
 	if err == watchdb.ErrNotFound {
 		return nil
 	}

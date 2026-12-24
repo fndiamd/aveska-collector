@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"time"
@@ -20,18 +21,26 @@ const DefaultPath = "/var/lib/aveska-watcher/watcher.db"
 // Retention from docs/04-watcher.md.
 const (
 	AlertRetention   = 90 * 24 * time.Hour
+	CheckRetention   = 30 * 24 * time.Hour
 	MessageRetention = 7 * 24 * time.Hour
 )
 
-// ErrNotFound means the row does not exist.
-var ErrNotFound = errors.New("not found")
+// Errors returned by the store.
+var (
+	// ErrNotFound means the row does not exist.
+	ErrNotFound = errors.New("not found")
+	// ErrResolved means the alert is no longer firing.
+	ErrResolved = errors.New("alert already resolved")
+	// ErrConflict means the configuration revision is not the latest.
+	ErrConflict = errors.New("revision conflict")
+)
 
 // Store wraps the database handle.
 type Store struct {
 	db *sql.DB
 }
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 var migrations = []string{
 	`CREATE TABLE servers (
@@ -85,6 +94,51 @@ var migrations = []string{
 		last_error TEXT
 	);
 	CREATE INDEX outbox_due ON outbox (next_at) WHERE sent_at IS NULL AND failed_at IS NULL;`,
+
+	// Tahap 4: phone API, URL checks, and one alert per service.
+	`ALTER TABLE alerts ADD COLUMN subject TEXT NOT NULL DEFAULT '';
+	DROP INDEX alerts_active;
+	CREATE UNIQUE INDEX alerts_active ON alerts (rule, target_type, target_id, subject)
+		WHERE status IN ('pending', 'firing');
+	CREATE TABLE config (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		revision INTEGER NOT NULL,
+		body TEXT NOT NULL,
+		updated_at INTEGER NOT NULL
+	);
+	CREATE TABLE devices (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		last_seen_at INTEGER,
+		push_token TEXT
+	);
+	CREATE TABLE pair_code (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		hash BLOB NOT NULL,
+		expires_at INTEGER NOT NULL,
+		failures INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE TABLE app_state (
+		app_id TEXT PRIMARY KEY,
+		checked_at INTEGER NOT NULL,
+		ok INTEGER NOT NULL,
+		fails INTEGER NOT NULL,
+		first_fail_at INTEGER,
+		http_status INTEGER,
+		latency_ms INTEGER,
+		error TEXT,
+		ssl_expires_at INTEGER
+	);
+	CREATE TABLE checks (
+		app_id TEXT NOT NULL,
+		t INTEGER NOT NULL,
+		ok INTEGER NOT NULL,
+		http_status INTEGER,
+		latency_ms INTEGER,
+		error TEXT
+	);
+	CREATE INDEX checks_app_t ON checks (app_id, t);`,
 }
 
 // Open opens or creates the database (mode 0600, WAL) and migrates it.
@@ -138,6 +192,19 @@ func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
+// Ping runs a trivial query, for the health check.
+func (s *Store) Ping(ctx context.Context) error {
+	var one int
+	return s.db.QueryRowContext(ctx, `SELECT 1`).Scan(&one)
+}
+
+// Backup writes a consistent copy of the database to path, which must not
+// exist yet.
+func (s *Store) Backup(ctx context.Context, path string) error {
+	_, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, path)
+	return err
+}
+
 func (s *Store) migrate(ctx context.Context) error {
 	var v int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
@@ -175,7 +242,8 @@ func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
 
 // Token kinds.
 const (
-	KindVPS = "vps"
+	KindVPS    = "vps"
+	KindDevice = "device"
 )
 
 // Server is a monitored VPS known to the watcher.
@@ -232,22 +300,34 @@ func (s *Store) ServerByToken(ctx context.Context, hash []byte) (string, error) 
 // alerts without a notification.
 func (s *Store) RemoveServer(ctx context.Context, id string, now int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `DELETE FROM servers WHERE id = ?`, id)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
+		ok, err := removeServer(ctx, tx, id, now)
+		if err == nil && !ok {
 			return ErrNotFound
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM tokens WHERE kind = ? AND subject = ?`, KindVPS, id); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM alerts WHERE target_type = 'server' AND target_id = ? AND status = 'pending'`, id); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE alerts SET status = 'resolved', resolved_at = ? WHERE target_type = 'server' AND target_id = ? AND status = 'firing'`, now, id)
 		return err
 	})
+}
+
+func removeServer(ctx context.Context, tx *sql.Tx, id string, now int64) (bool, error) {
+	res, err := tx.ExecContext(ctx, `DELETE FROM servers WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM tokens WHERE kind = ? AND subject = ?`, KindVPS, id); err != nil {
+		return false, err
+	}
+	return n > 0, closeAlerts(ctx, tx, "server", id, now)
+}
+
+// closeAlerts drops pending alerts of a target and resolves firing ones
+// without a message, for a target that is no longer monitored.
+func closeAlerts(ctx context.Context, tx *sql.Tx, targetType, id string, now int64) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM alerts WHERE target_type = ? AND target_id = ? AND status = 'pending'`, targetType, id); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE alerts SET status = 'resolved', resolved_at = ? WHERE target_type = ? AND target_id = ? AND status = 'firing'`, now, targetType, id)
+	return err
 }
 
 // ServerState is a server with its last heartbeat. LastHeartbeatAt is nil
@@ -355,11 +435,14 @@ const (
 // Alert is one row of the alert history. Only one pending or firing alert
 // exists per rule and target.
 type Alert struct {
-	ID           int64
-	Rule         string
-	Severity     string
-	TargetType   string
-	TargetID     string
+	ID         int64
+	Rule       string
+	Severity   string
+	TargetType string
+	TargetID   string
+	// Subject tells apart alerts of one rule on one target, such as the
+	// systemd unit of a stopped service. Empty for most rules.
+	Subject      string
 	Status       string
 	Title        string
 	Body         string
@@ -370,34 +453,77 @@ type Alert struct {
 	MutedUntil   *int64
 }
 
-const alertCols = `id, rule, severity, target_type, target_id, status, title, body, pending_since, started_at, resolved_at, notified_at, muted_until`
+const alertCols = `id, rule, severity, target_type, target_id, subject, status, title, body, pending_since, started_at, resolved_at, notified_at, muted_until`
 
 func scanAlert(r interface{ Scan(...any) error }) (Alert, error) {
 	var a Alert
-	err := r.Scan(&a.ID, &a.Rule, &a.Severity, &a.TargetType, &a.TargetID, &a.Status, &a.Title, &a.Body,
+	err := r.Scan(&a.ID, &a.Rule, &a.Severity, &a.TargetType, &a.TargetID, &a.Subject, &a.Status, &a.Title, &a.Body,
 		&a.PendingSince, &a.StartedAt, &a.ResolvedAt, &a.NotifiedAt, &a.MutedUntil)
 	return a, err
 }
 
-// ActiveAlert returns the pending or firing alert for a rule and target.
-func (s *Store) ActiveAlert(ctx context.Context, rule, targetType, targetID string) (Alert, error) {
+// ActiveAlert returns the pending or firing alert for a rule, target, and
+// subject.
+func (s *Store) ActiveAlert(ctx context.Context, rule, targetType, targetID, subject string) (Alert, error) {
 	a, err := scanAlert(s.db.QueryRowContext(ctx,
-		`SELECT `+alertCols+` FROM alerts WHERE rule = ? AND target_type = ? AND target_id = ? AND status IN ('pending', 'firing')`,
-		rule, targetType, targetID))
+		`SELECT `+alertCols+` FROM alerts WHERE rule = ? AND target_type = ? AND target_id = ? AND subject = ? AND status IN ('pending', 'firing')`,
+		rule, targetType, targetID, subject))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Alert{}, ErrNotFound
 	}
 	return a, err
 }
 
-// Alerts returns alerts newest first. With activeOnly, only pending and
-// firing ones.
-func (s *Store) Alerts(ctx context.Context, activeOnly bool, limit int) ([]Alert, error) {
-	q := `SELECT ` + alertCols + ` FROM alerts`
-	if activeOnly {
-		q += ` WHERE status IN ('pending', 'firing')`
+// ActiveAlertsFor returns the pending and firing alerts of a rule on a
+// target, whatever their subject.
+func (s *Store) ActiveAlertsFor(ctx context.Context, rule, targetType, targetID string) ([]Alert, error) {
+	return s.queryAlerts(ctx,
+		`SELECT `+alertCols+` FROM alerts WHERE rule = ? AND target_type = ? AND target_id = ? AND status IN ('pending', 'firing') ORDER BY id`,
+		rule, targetType, targetID)
+}
+
+// AlertByID returns one alert.
+func (s *Store) AlertByID(ctx context.Context, id int64) (Alert, error) {
+	a, err := scanAlert(s.db.QueryRowContext(ctx, `SELECT `+alertCols+` FROM alerts WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Alert{}, ErrNotFound
 	}
-	rows, err := s.db.QueryContext(ctx, q+` ORDER BY id DESC LIMIT ?`, limit)
+	return a, err
+}
+
+// AlertPage returns firing and resolved alerts with an id below before
+// (0 = newest), newest first. Pending alerts are not shown: they vanish
+// without a trace when the value drops in time.
+func (s *Store) AlertPage(ctx context.Context, before int64, limit int) ([]Alert, error) {
+	if before <= 0 {
+		before = math.MaxInt64
+	}
+	return s.queryAlerts(ctx,
+		`SELECT `+alertCols+` FROM alerts WHERE id < ? AND status IN ('firing', 'resolved') ORDER BY id DESC LIMIT ?`,
+		before, limit)
+}
+
+// Mute sets or clears (until nil) the mute of a firing alert.
+func (s *Store) Mute(ctx context.Context, id int64, until *int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var status string
+		err := tx.QueryRowContext(ctx, `SELECT status FROM alerts WHERE id = ?`, id).Scan(&status)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && status == StatusPending) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if status != StatusFiring {
+			return ErrResolved
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE alerts SET muted_until = ? WHERE id = ?`, until, id)
+		return err
+	})
+}
+
+func (s *Store) queryAlerts(ctx context.Context, q string, args ...any) ([]Alert, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -411,6 +537,16 @@ func (s *Store) Alerts(ctx context.Context, activeOnly bool, limit int) ([]Alert
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// Alerts returns alerts newest first. With activeOnly, only pending and
+// firing ones.
+func (s *Store) Alerts(ctx context.Context, activeOnly bool, limit int) ([]Alert, error) {
+	q := `SELECT ` + alertCols + ` FROM alerts`
+	if activeOnly {
+		q += ` WHERE status IN ('pending', 'firing')`
+	}
+	return s.queryAlerts(ctx, q+` ORDER BY id DESC LIMIT ?`, limit)
 }
 
 // Change is one alert transition: the alert row to write and, optionally,
@@ -434,9 +570,9 @@ func (s *Store) Apply(ctx context.Context, c Change) (int64, error) {
 			return err
 		case a.ID == 0:
 			res, err := tx.ExecContext(ctx,
-				`INSERT INTO alerts (rule, severity, target_type, target_id, status, title, body, pending_since, started_at, resolved_at, notified_at, muted_until)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				a.Rule, a.Severity, a.TargetType, a.TargetID, a.Status, a.Title, a.Body, a.PendingSince, a.StartedAt, a.ResolvedAt, a.NotifiedAt, a.MutedUntil)
+				`INSERT INTO alerts (rule, severity, target_type, target_id, subject, status, title, body, pending_since, started_at, resolved_at, notified_at, muted_until)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				a.Rule, a.Severity, a.TargetType, a.TargetID, a.Subject, a.Status, a.Title, a.Body, a.PendingSince, a.StartedAt, a.ResolvedAt, a.NotifiedAt, a.MutedUntil)
 			if err != nil {
 				return err
 			}
@@ -548,10 +684,17 @@ func (s *Store) Outbox(ctx context.Context, since int64) (OutboxStats, error) {
 	return st, err
 }
 
-// Prune deletes resolved alerts and finished messages past retention.
+// Prune deletes resolved alerts, URL checks, and finished messages past
+// retention, and an expired pairing code.
 func (s *Store) Prune(ctx context.Context, now time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM alerts WHERE status = 'resolved' AND resolved_at < ?`, now.Add(-AlertRetention).Unix()); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM checks WHERE t < ?`, now.Add(-CheckRetention).Unix()); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM pair_code WHERE expires_at <= ?`, now.Unix()); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM outbox WHERE COALESCE(sent_at, failed_at) < ?`, now.Add(-MessageRetention).Unix())
