@@ -23,6 +23,12 @@ import (
 const usage = `pemakaian:
   aveska serve [--db PATH] [--config PATH]
   aveska query [--db PATH] [snapshot | history <metric> <range> | errors <app> | version]
+  aveska doctor
+  sudo aveska install --key "ssh-ed25519 ..." [--services nginx,mysql] [--dry-run]
+  sudo aveska uninstall [--purge] [--dry-run]
+  sudo aveska key add "ssh-ed25519 ..." [--dry-run]
+  aveska key list
+  sudo aveska key remove <fingerprint> [--dry-run]
   aveska version`
 
 func main() {
@@ -50,6 +56,14 @@ func run(args []string, env lookupEnv, stdout, stderr io.Writer) int {
 		return serve(args[1:], stderr)
 	case "query":
 		return runQuery(args[1:], env, stdout, stderr)
+	case "install":
+		return runInstall(args[1:], stdout, stderr)
+	case "uninstall":
+		return runUninstall(args[1:], stdout, stderr)
+	case "key":
+		return runKey(args[1:], stdout, stderr)
+	case "doctor":
+		return runDoctor(args[1:], stdout, stderr)
 	}
 	fmt.Fprintln(stderr, usage)
 	return 2
