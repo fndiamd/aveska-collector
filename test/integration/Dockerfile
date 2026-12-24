@@ -4,7 +4,7 @@ FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
- && apt-get install -y --no-install-recommends systemd systemd-sysv openssh-server nginx procps ca-certificates \
+ && apt-get install -y --no-install-recommends systemd systemd-sysv openssh-server dbus nginx procps ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && ssh-keygen -A \
  && systemctl enable ssh nginx \

@@ -18,6 +18,8 @@ cleanup() {
 		docker exec "$NAME" journalctl -u aveska --no-pager -n 50 2>/dev/null || true
 		echo "--- journal ssh"
 		docker exec "$NAME" journalctl -u ssh --no-pager -n 30 2>/dev/null || true
+		echo "--- journal auth"
+		docker exec "$NAME" journalctl _COMM=sshd-session _COMM=sshd --no-pager -n 30 2>/dev/null || true
 	fi
 	pkill -f "ssh .*-p $PORT" 2>/dev/null || true
 	docker rm -f "$NAME" >/dev/null 2>&1 || true
@@ -53,6 +55,8 @@ wait_sample() {
 		if [ "${t:-0}" -gt "$after" ]; then echo "$t"; return 0; fi
 		sleep 2
 	done
+	echo "--- last attempt" >&2
+	hp -v snapshot >&2 || true
 	fail "no snapshot newer than $after"
 }
 
