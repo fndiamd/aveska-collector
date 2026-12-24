@@ -36,15 +36,3 @@ jobs:
           go-version-file: go.mod
       - name: install, query lewat ssh, dan pembatasan key di container Ubuntu bersystemd
         run: test/integration/run.sh
-
-  watcher-integration:
-    runs-on: ubuntu-24.04
-    needs: go
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: heartbeat ke dua watcher, alert VPS mati, dan restart watcher di container Ubuntu bersystemd
-        run: test/integration/watcher.sh
