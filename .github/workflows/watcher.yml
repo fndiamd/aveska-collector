@@ -1,0 +1,62 @@
+name: watcher
+
+# The watcher integration test waits in real time (about 14 minutes), so it
+# runs only when something it exercises changes: the watcher, the
+# collector's heartbeat path, install, the contracts, or the test itself.
+# Run it by hand from the Actions tab for any other change.
+on:
+  push:
+    branches: [main]
+    paths:
+      - cmd/aveska-watcher/**
+      - internal/watcher/**
+      - internal/heartbeat/**
+      - internal/contract/**
+      - internal/config/**
+      - internal/install/**
+      - internal/collector/serve.go
+      - cmd/aveska/main.go
+      - cmd/aveska/admin.go
+      - deploy/**
+      - contracts/**
+      - test/integration/watcher.sh
+      - test/integration/Dockerfile
+      - test/integration/faketelegram/**
+      - go.mod
+      - go.sum
+      - .github/workflows/watcher.yml
+  pull_request:
+    paths:
+      - cmd/aveska-watcher/**
+      - internal/watcher/**
+      - internal/heartbeat/**
+      - internal/contract/**
+      - internal/config/**
+      - internal/install/**
+      - internal/collector/serve.go
+      - cmd/aveska/main.go
+      - cmd/aveska/admin.go
+      - deploy/**
+      - contracts/**
+      - test/integration/watcher.sh
+      - test/integration/Dockerfile
+      - test/integration/faketelegram/**
+      - go.mod
+      - go.sum
+      - .github/workflows/watcher.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watcher-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: heartbeat ke dua watcher, alert, pairing, cek URL, dan token di container Ubuntu bersystemd
+        run: test/integration/watcher.sh
