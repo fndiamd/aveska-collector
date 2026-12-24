@@ -33,7 +33,7 @@ fail() { echo "FAIL - $*" >&2; exit 1; }
 c() { docker exec "$NAME" "$@"; }
 
 SSH_OPTS=(-p "$PORT" -o UserKnownHostsFile="$WORK/known_hosts" -o StrictHostKeyChecking=accept-new
-	-o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes -o ControlMaster=no -o LogLevel=ERROR)
+	-o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes -o ControlMaster=no)
 # ssh_as KEY [ssh args...] connects as aveska with one key.
 ssh_as() { local key=$1; shift; ssh -i "$WORK/$key" "${SSH_OPTS[@]}" aveska@127.0.0.1 "$@"; }
 hp() { ssh_as id "$@"; }
@@ -118,9 +118,10 @@ expect_rejected() {
 	echo "$out" >"$WORK/last.txt"
 }
 expect_rejected "shell" hp -T
-grep -q unknown_command "$WORK/last.txt" || fail "shell: no unknown_command error"
+grep -q unknown_command "$WORK/last.txt" || fail "shell: no unknown_command error: $(cat "$WORK/last.txt")"
+# restrict refuses the PTY; with -tt the client then gives up.
 expect_rejected "pty shell" hp -tt
-grep -q unknown_command "$WORK/last.txt" || fail "pty: no unknown_command error"
+grep -qi 'PTY allocation request failed' "$WORK/last.txt" || fail "pty was not refused: $(cat "$WORK/last.txt")"
 for cmd in 'id' 'snapshot; id' '$(id)' 'snapshot && id' '/bin/sh -c id' 'cat /etc/passwd' $'snapshot\nid' 'snapshot extra'; do
 	expect_rejected "command $(printf %q "$cmd")" hp "$cmd"
 done
