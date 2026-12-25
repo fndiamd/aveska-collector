@@ -107,7 +107,7 @@ pass "$OLD collects ($points_before points, oldest $oldest_before)"
 
 echo "# update collector to this build"
 c /root/aveska-new install | tee "$WORK/update.txt"
-grep -q '\[ubah\] *systemctl restart aveska (' "$WORK/update.txt" || fail "update did not restart the service"
+grep -q '\[ubah\] *systemctl restart aveska\.service' "$WORK/update.txt" || fail "update did not restart the service"
 c systemctl is-active aveska >/dev/null || fail "collector not active after update"
 t3=$(wait_sample "$t2")
 [ "$(hp version | jq -r .collector)" = "$NEW_VERSION" ] || fail "collector still reports the old version"
