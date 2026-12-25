@@ -2,7 +2,8 @@ name: watcher
 
 # The watcher integration test waits in real time (about 14 minutes), so it
 # runs only when something it exercises changes: the watcher, the
-# collector's heartbeat path, install, the contracts, or the test itself.
+# collector's heartbeat and event paths, install, the contracts, or the
+# test itself.
 # Run it by hand from the Actions tab for any other change.
 on:
   push:
@@ -11,6 +12,9 @@ on:
       - cmd/aveska-watcher/**
       - internal/watcher/**
       - internal/heartbeat/**
+      - internal/events/**
+      - internal/logread/**
+      - internal/journal/**
       - internal/contract/**
       - internal/config/**
       - internal/install/**
@@ -30,6 +34,9 @@ on:
       - cmd/aveska-watcher/**
       - internal/watcher/**
       - internal/heartbeat/**
+      - internal/events/**
+      - internal/logread/**
+      - internal/journal/**
       - internal/contract/**
       - internal/config/**
       - internal/install/**
