@@ -41,12 +41,51 @@ Bisa disiapkan kapan saja sebelum uji akhir.
 | 9 | Kalau ada app Laravel atau WordPress di P1: `sudo aveska app add <nama> --path <folder> --type laravel|wordpress`, jalankan perintah `setfacl` dari `doctor` bila diminta, lalu isi `collectorApp` app itu di aplikasi | Output `aveska app list` dan tangkapan layar jumlah error di detail app |
 | 9 | Untuk app Laravel: pasang tanda queue dan scheduler dari `03-collector.md`, lalu matikan worker queue 6 menit | Konfirmasi alert `[PERINGATAN] Queue ... berhenti` dan `[PULIH]` saat worker jalan lagi |
 | 9 | Setelah collector jalan sehari dengan trafik nginx normal | Output `sudo aveska doctor` (baris CPU) dan tangkapan layar bagian Trafik 1 jam |
+| 10 | Cadangkan `C:\Users\User\.aveska\aveska-upload.jks` dan `key.properties` di dua tempat terpisah, lalu cek salinannya dengan `keytool -list` (`12-rilis-apk.md`) | Konfirmasi dua lokasi cadangan dan sidik jari yang cocok (bukan file atau password-nya) |
+| 10 | Pindah dari APK debug ke APK rilis, satu kali (`12-rilis-apk.md` bagian Pindah dari APK debug) | Konfirmasi data VPS tampil lagi di APK rilis |
+| 10 | Pasang APK rilis versi berikutnya di atas versi sebelumnya tanpa uninstall | Konfirmasi data dan key tetap ada |
+| 10 | Perbarui collector di P1 dan watcher di P2 ke v0.3.0 dengan mengulang `install` (`11-panduan-collector.md` bagian Perbarui, `07-panduan-watcher.md`) | Output `sudo aveska doctor` dan `sudo aveska-watcher doctor` setelah pembaruan, dan konfirmasi riwayat grafik masih ada |
+| 10 | Jalankan daftar uji lapangan di bawah | Isian kolom Hasil |
 
-## Tahap berikutnya
+## Daftar uji lapangan
 
-Diisi saat tahapnya selesai. Yang sudah diketahui dari `06-tahapan.md`:
+Dimulai setelah rilis v0.3.0 dan APK rilis terpasang. Kriteria Tahap 10 di `06-tahapan.md` dicentang dari daftar ini. Kirim balik kolom Hasil, bukan rahasia atau IP asli.
 
-- Tahap 10: berjalan seminggu di VPS sendiri; rekan memasang dari panduan; keystore APK dicadangkan di tempat aman; baru setelah itu server client, dengan izin.
+### Minggu pertama di VPS sendiri
+
+Collector v0.3.0 di P1, watcher v0.3.0 di P2, push dan Telegram menyala. Biarkan 7 hari tanpa mengubah aturan.
+
+| # | Yang diamati | Lolos kalau | Hasil |
+|---|---|---|---|
+| L1 | Setiap alert yang masuk selama 7 hari, beserta penyebabnya | Tidak ada alert palsu yang mengganggu. Alert yang benar tapi terlalu sering dicatat dengan aturannya | |
+| L2 | `sudo aveska doctor` di hari ke-1 dan ke-7 | RAM collector di bawah 30 MB dan CPU rata-rata di bawah 1% | |
+| L3 | Restart P2 (`sudo reboot`) sekali di tengah minggu | Tidak ada `[KRITIS]` palsu untuk P1 setelah watcher menyala lagi | |
+| L4 | Matikan nginx di P1 selama 3 menit (`sudo systemctl stop nginx`), lalu nyalakan | Satu alert service berhenti dan satu `[PULIH]` di Telegram dan HP, tanpa pengulangan | |
+| L5 | Biarkan HP di luar jaringan semalaman (mode pesawat), lalu buka aplikasi | Data terakhir tampil dengan umurnya, lalu segar setelah online | |
+| L6 | Ukuran `/var/lib/aveska/metrics.db` dan `/var/lib/aveska-watcher/watcher.db` di hari ke-7 | Masih wajar (puluhan MB atau kurang) dan tidak terus membesar tanpa batas | |
+| L7 | Perbarui collector di P1 ke build yang lebih baru di hari ke-5 atau setelahnya (bisa rilis yang sama, cukup ulangi `install`) | Grafik 7 hari tetap utuh dan alert tidak muncul karena pembaruan | |
+
+### Rekan memasang sendiri
+
+Rekan memakai HP, VPS, dan (kalau mau) watcher miliknya sendiri. Kamu tidak membantu selain memberi tautan ke `11-panduan-collector.md`, `07-panduan-watcher.md`, dan APK rilis.
+
+| # | Yang diamati | Lolos kalau | Hasil |
+|---|---|---|---|
+| R1 | Rekan memasang APK, membuat key, dan memasang collector di VPS-nya | Data VPS tampil di HP rekan, hanya dengan panduan | |
+| R2 | Catat setiap langkah tempat rekan bertanya atau tersangkut | Setiap catatan diperbaiki di panduan sebelum lanjut | |
+| R3 | Opsional: rekan memasang watcher dengan `07-panduan-watcher.md` | Rekan menerima `[TES]` dan alert dari watcher-nya sendiri | |
+| R4 | VPS yang sama dipantau kamu dan rekan dengan key masing-masing | `aveska key list` memuat dua key, dan mencabut satu key tidak mengganggu yang lain | |
+
+### Sebelum server client
+
+Hanya setelah semua baris di atas lolos.
+
+| # | Syarat | Hasil |
+|---|---|---|
+| K1 | Izin tertulis dari client untuk memasang collector read-only, termasuk penjelasan data yang dibaca (resource, service, log error tersensor) | |
+| K2 | Keystore APK sudah dicadangkan dan dicek | |
+| K3 | Cara menghapus sudah dicoba di VPS percobaan: `sudo aveska uninstall --purge` tidak menyisakan apa pun | |
+| K4 | Pemasangan di server client memakai `--dry-run` dulu, dan hasilnya ditunjukkan ke client | |
 
 ## Opsional, dengan hati-hati
 

@@ -161,3 +161,22 @@ func TestAppsNewErrorEventsAreCapped(t *testing.T) {
 		t.Fatalf("%d events, app %+v", len(evs), appByName(t, snap, "portal"))
 	}
 }
+
+func TestLaravelLogSkipsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	logs := filepath.Join(dir, "storage", "logs")
+	real := filepath.Join(logs, "laravel.log")
+	write(t, real, laravelErr(1, "real"))
+	secret := filepath.Join(dir, "secret")
+	write(t, secret, "root:x:0:0\n")
+	link := filepath.Join(logs, "laravel-2099-01-01.log")
+	if err := os.Symlink(secret, link); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(time.Hour)
+	os.Chtimes(secret, future, future)
+	got, err := LaravelLog(dir)
+	if err != nil || got != real {
+		t.Fatalf("LaravelLog = %q, %v; want %q", got, err, real)
+	}
+}

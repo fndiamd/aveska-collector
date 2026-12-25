@@ -215,7 +215,7 @@ tangan. Buat daftar uji lapangan. Jangan memasang apa pun di server client.
 
 - [ ] Berjalan seminggu di VPS sendiri tanpa alert palsu yang mengganggu
 - [ ] Rekan bisa memasang sendiri hanya dari panduan
-- [ ] Pembaruan binary mempertahankan data dan konfigurasi
+- [x] Pembaruan binary mempertahankan data dan konfigurasi (`test/integration/upgrade.sh` di CI: collector v0.2.0 ke build baru, dan watcher; uji di VPS sungguhan ada di `08-tugas-pemilik.md`)
 - [ ] Keystore APK dicadangkan di tempat aman
 - [ ] Baru setelah itu dipasang di server client, dengan izin
 

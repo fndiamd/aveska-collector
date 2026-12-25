@@ -36,7 +36,8 @@ func LaravelLog(appPath string) (string, error) {
 	var best string
 	var bestMod time.Time
 	for _, m := range matches {
-		fi, err := os.Stat(m)
+		// Lstat: a symlink planted by the web server user is skipped.
+		fi, err := os.Lstat(m)
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}

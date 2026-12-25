@@ -1,6 +1,7 @@
 package logtail
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -244,4 +245,20 @@ func TestHeadKeepsResumeWorking(t *testing.T) {
 	tl = New(p, &pos)
 	defer tl.Close()
 	expect(t, readAll(t, tl), "next")
+}
+
+func TestSymlinkIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	secret := filepath.Join(dir, "secret")
+	appendFile(t, secret, "root:x:0:0\n")
+	link := filepath.Join(dir, "app.log")
+	if err := os.Symlink(secret, link); err != nil {
+		t.Fatal(err)
+	}
+	tl := New(link, &Position{})
+	var got []string
+	_, err := tl.Read(func(b []byte) { got = append(got, string(b)) })
+	if !errors.Is(err, ErrSymlink) || len(got) != 0 {
+		t.Fatalf("err = %v, lines = %q; want ErrSymlink and nothing read", err, got)
+	}
 }
