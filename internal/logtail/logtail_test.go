@@ -209,3 +209,39 @@ func TestUnreadableFileDoesNotStart(t *testing.T) {
 		t.Error("permission error started the position")
 	}
 }
+
+func TestReusedInodeIsDetectedByHead(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "app.log")
+	appendFile(t, p, "")
+	tl := New(p, nil)
+	readAll(t, tl)
+	appendFile(t, p, "first file line\n")
+	readAll(t, tl)
+	pos := tl.Position()
+	tl.Close()
+	// The same inode number with other content, as ext4 does after a
+	// delete and create.
+	pos.HeadSum ^= 1
+	tl = New(p, &pos)
+	defer tl.Close()
+	appendFile(t, p, "more\n")
+	expect(t, readAll(t, tl), "first file line", "more")
+}
+
+func TestHeadKeepsResumeWorking(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "app.log")
+	appendFile(t, p, "")
+	tl := New(p, nil)
+	readAll(t, tl)
+	appendFile(t, p, strings.Repeat("a", 300)+"\n")
+	readAll(t, tl)
+	pos := tl.Position()
+	if pos.HeadLen != headMax {
+		t.Fatalf("head %d", pos.HeadLen)
+	}
+	tl.Close()
+	appendFile(t, p, "next\n")
+	tl = New(p, &pos)
+	defer tl.Close()
+	expect(t, readAll(t, tl), "next")
+}

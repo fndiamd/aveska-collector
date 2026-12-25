@@ -96,7 +96,7 @@ func (r *Apps) setup(ctx context.Context, st *store.Store) error {
 				return err
 			}
 			if found {
-				start = &logtail.Position{Inode: pos.Inode, Offset: pos.Offset}
+				start = &logtail.Position{Inode: pos.Inode, Offset: pos.Offset, HeadLen: pos.HeadLen, HeadSum: pos.HeadSum}
 			}
 			t := logtail.NewResolver(resolve, start)
 			if r.MaxBytes > 0 {
@@ -199,7 +199,7 @@ func (r *Apps) readApp(ctx context.Context, st *store.Store, a config.App, now t
 		}
 		if src.tail.Started() {
 			p := src.tail.Position()
-			if err := st.SetPosition(ctx, src.key, store.LogPosition{Inode: p.Inode, Offset: p.Offset}); err != nil {
+			if err := st.SetPosition(ctx, src.key, store.LogPosition{Inode: p.Inode, Offset: p.Offset, HeadLen: p.HeadLen, HeadSum: p.HeadSum}); err != nil {
 				errs = append(errs, err)
 			}
 		}

@@ -12,6 +12,7 @@ package logtail
 import (
 	"bytes"
 	"errors"
+	"hash/crc32"
 	"io"
 	"os"
 	"syscall"
@@ -22,10 +23,17 @@ import (
 const DefaultMaxBytes = 4 << 20
 
 // Position is where reading stopped. Inode 0 means nothing was read yet.
+// HeadLen and HeadSum fingerprint the first bytes of the file, because a
+// deleted file's inode number is often given to the next file created.
 type Position struct {
-	Inode  uint64
-	Offset int64
+	Inode   uint64
+	Offset  int64
+	HeadLen int64
+	HeadSum uint32
 }
+
+// headMax is how many leading bytes identify a file.
+const headMax = 256
 
 // Tailer follows one log file. It is not safe for concurrent use.
 type Tailer struct {
@@ -139,19 +147,45 @@ func (t *Tailer) read(path string, ino uint64, budget int64, line func([]byte)) 
 		switch {
 		case !t.known:
 			t.pos = Position{Inode: ino, Offset: ofi.Size()}
-		case t.pos.Inode != ino:
+		case t.pos.Inode != ino || !sameHead(f, t.pos):
 			t.pos = Position{Inode: ino}
 		}
 		t.f, t.known = f, true
 	}
 	if fi, err := t.f.Stat(); err == nil && fi.Size() < t.pos.Offset {
-		t.pos.Offset = 0 // truncated
+		t.pos = Position{Inode: t.pos.Inode} // truncated
 	}
 	if budget <= 0 {
 		return false, nil
 	}
 	_, eof, err := t.readFrom(line, budget, false)
+	t.updateHead()
 	return eof, err
+}
+
+// sameHead reports whether f still starts with the bytes pos remembers.
+func sameHead(f *os.File, pos Position) bool {
+	if pos.HeadLen == 0 {
+		return true
+	}
+	buf := make([]byte, pos.HeadLen)
+	if _, err := f.ReadAt(buf, 0); err != nil {
+		return false
+	}
+	return crc32.ChecksumIEEE(buf) == pos.HeadSum
+}
+
+// updateHead fingerprints up to headMax leading bytes already read.
+func (t *Tailer) updateHead() {
+	n := min(t.pos.Offset, headMax)
+	if n <= t.pos.HeadLen {
+		return
+	}
+	buf := make([]byte, n)
+	if _, err := t.f.ReadAt(buf, 0); err != nil {
+		return
+	}
+	t.pos.HeadLen, t.pos.HeadSum = n, crc32.ChecksumIEEE(buf)
 }
 
 // readFrom reads whole lines from the open file at the current offset. With

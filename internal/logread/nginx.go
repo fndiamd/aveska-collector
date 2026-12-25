@@ -141,7 +141,7 @@ func (r *Nginx) setup(ctx context.Context, st *store.Store) error {
 			return err
 		}
 		if found {
-			start = &logtail.Position{Inode: pos.Inode, Offset: pos.Offset}
+			start = &logtail.Position{Inode: pos.Inode, Offset: pos.Offset, HeadLen: pos.HeadLen, HeadSum: pos.HeadSum}
 		}
 		t := logtail.New(p, start)
 		if r.MaxBytes > 0 {
@@ -222,7 +222,7 @@ func (r *Nginx) Read(ctx context.Context, st *store.Store, now time.Time, snap *
 		}
 		if t.Started() {
 			pos := t.Position()
-			if err := st.SetPosition(ctx, "file:nginx:"+p, store.LogPosition{Inode: pos.Inode, Offset: pos.Offset}); err != nil {
+			if err := st.SetPosition(ctx, "file:nginx:"+p, store.LogPosition{Inode: pos.Inode, Offset: pos.Offset, HeadLen: pos.HeadLen, HeadSum: pos.HeadSum}); err != nil {
 				errs = append(errs, err)
 			}
 		}

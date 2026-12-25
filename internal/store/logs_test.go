@@ -16,7 +16,7 @@ func TestPositionRoundTrip(t *testing.T) {
 	if _, ok, err := s.Position(ctx, "file:/x"); err != nil || ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
-	want := LogPosition{Inode: 1 << 40, Offset: 99, Cursor: "s=abc"}
+	want := LogPosition{Inode: 1 << 40, Offset: 99, HeadLen: 256, HeadSum: 0xfedcba98, Cursor: "s=abc"}
 	if err := s.SetPosition(ctx, "file:/x", want); err != nil {
 		t.Fatal(err)
 	}

@@ -33,30 +33,33 @@ const (
 // LogPosition is where a log reader stopped: inode and offset for files,
 // cursor for journald.
 type LogPosition struct {
-	Inode  uint64
-	Offset int64
-	Cursor string
+	Inode   uint64
+	Offset  int64
+	HeadLen int64
+	HeadSum uint32
+	Cursor  string
 }
 
 // Position returns the stored position of a reader, or ok false when the
 // reader never ran.
 func (s *Store) Position(ctx context.Context, key string) (LogPosition, bool, error) {
 	var p LogPosition
-	var ino int64
-	err := s.db.QueryRowContext(ctx, `SELECT inode, offset, cursor FROM log_positions WHERE key = ?`, key).Scan(&ino, &p.Offset, &p.Cursor)
+	var ino, sum int64
+	err := s.db.QueryRowContext(ctx, `SELECT inode, offset, head_len, head_sum, cursor FROM log_positions WHERE key = ?`, key).Scan(&ino, &p.Offset, &p.HeadLen, &sum, &p.Cursor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return LogPosition{}, false, nil
 	}
-	p.Inode = uint64(ino)
+	p.Inode, p.HeadSum = uint64(ino), uint32(sum)
 	return p, err == nil, err
 }
 
 // SetPosition stores a reader position.
 func (s *Store) SetPosition(ctx context.Context, key string, p LogPosition) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO log_positions (key, inode, offset, cursor) VALUES (?, ?, ?, ?)
-		 ON CONFLICT (key) DO UPDATE SET inode = excluded.inode, offset = excluded.offset, cursor = excluded.cursor`,
-		key, int64(p.Inode), p.Offset, p.Cursor)
+		`INSERT INTO log_positions (key, inode, offset, head_len, head_sum, cursor) VALUES (?, ?, ?, ?, ?, ?)
+		 ON CONFLICT (key) DO UPDATE SET inode = excluded.inode, offset = excluded.offset,
+		 head_len = excluded.head_len, head_sum = excluded.head_sum, cursor = excluded.cursor`,
+		key, int64(p.Inode), p.Offset, p.HeadLen, int64(p.HeadSum), p.Cursor)
 	return err
 }
 

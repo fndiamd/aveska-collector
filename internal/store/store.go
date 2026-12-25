@@ -61,6 +61,8 @@ var migrations = []string{
 		key TEXT PRIMARY KEY,
 		inode INTEGER NOT NULL DEFAULT 0,
 		offset INTEGER NOT NULL DEFAULT 0,
+		head_len INTEGER NOT NULL DEFAULT 0,
+		head_sum INTEGER NOT NULL DEFAULT 0,
 		cursor TEXT NOT NULL DEFAULT ''
 	);
 	CREATE TABLE events (
