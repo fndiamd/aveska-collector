@@ -139,7 +139,8 @@ c sh -c 'echo "# catatan admin: jangan dihapus" >>/etc/aveska-watcher/env'
 TOK=$(c /usr/local/bin/aveska-watcher server token up-vps --name vps-update | grep -E '^vps_')
 [ -n "$TOK" ] || fail "no VPS token issued"
 env_before=$(c md5sum /etc/aveska-watcher/env)
-servers_before=$(c /usr/local/bin/aveska-watcher server list)
+# id and name only: the rest of the line shows the heartbeat age.
+servers_before=$(c /usr/local/bin/aveska-watcher server list | awk '{print $1, $2}')
 heartbeat() {
 	local now
 	now=$(date +%s)
@@ -162,7 +163,7 @@ grep -q '\[ubah\] *systemctl restart aveska-watcher' "$WORK/wupdate.txt" || fail
 wait_watcher
 [ "$(c /usr/local/bin/aveska-watcher version | jq -r .watcher)" = "$NEW_VERSION" ] || fail "watcher binary not replaced"
 [ "$(c md5sum /etc/aveska-watcher/env)" = "$env_before" ] || fail "watcher update changed the env file"
-[ "$(c /usr/local/bin/aveska-watcher server list)" = "$servers_before" ] || fail "watcher update changed the server list"
+[ "$(c /usr/local/bin/aveska-watcher server list | awk '{print $1, $2}')" = "$servers_before" ] || fail "watcher update changed the server list"
 [ "$(c stat -c '%U %a' /var/lib/aveska-watcher/watcher.db)" = "aveska-watcher 600" ] || fail "watcher database owner/mode after update"
 code=$(heartbeat)
 [ "$code" = 204 ] || fail "VPS token rejected after the watcher update (HTTP $code)"
