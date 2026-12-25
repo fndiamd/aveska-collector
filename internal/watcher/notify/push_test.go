@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fndiamd/aveska-collector/internal/contracttest"
 	"github.com/fndiamd/aveska-collector/internal/watcher/watchdb"
 )
 
@@ -468,4 +469,27 @@ func TestPushSummaryOpensAlertList(t *testing.T) {
 	if m.Title != "[RINGKASAN] 2 alert masih aktif:" || m.Body != "- a\n- b" || m.Tag != "" || m.Data["alertId"] != "" || m.Data["level"] != "summary" {
 		t.Errorf("summary = %+v", m)
 	}
+}
+
+func TestFCMBodyMatchesContract(t *testing.T) {
+	var raw []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			io.WriteString(w, `{"access_token":"x","expires_in":3600}`)
+			return
+		}
+		raw, _ = io.ReadAll(r.Body)
+		io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+	saRaw, _ := serviceAccountJSON(t, srv.URL+"/token")
+	sa, _ := ParseServiceAccount(saRaw)
+	fcm := &FCM{ProjectID: "p", Account: sa, BaseURL: srv.URL}
+	id := int64(12)
+	m := Push(watchdb.PushDelivery{Text: "[KRITIS] VPS db-prod-1 tidak mengirim kabar\nKabar terakhir 10:02 WIB.", Level: "critical",
+		AlertID: &id, TargetType: "server", TargetID: "s1"})
+	if err := fcm.Send(context.Background(), "TOKEN-FCM-HP", m); err != nil {
+		t.Fatal(err)
+	}
+	contracttest.AssertShape(t, raw, "push.json")
 }
