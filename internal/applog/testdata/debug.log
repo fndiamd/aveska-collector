@@ -1,0 +1,10 @@
+[25-Dec-2026 03:00:01 UTC] PHP Deprecated:  Creation of dynamic property Foo::$bar is deprecated in /srv/blog/wp-content/plugins/old-plugin/old.php on line 12
+[25-Dec-2026 03:00:02 UTC] PHP Warning:  Undefined array key "x" in /srv/blog/wp-content/themes/twentytwenty/functions.php on line 99
+[25-Dec-2026 03:00:03 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function wc_get_product() in /srv/blog/wp-content/plugins/shop-sync/includes/sync.php:118
+Stack trace:
+#0 /srv/blog/wp-includes/class-wp-hook.php(324): ShopSync->run()
+#1 {main}
+  thrown in /srv/blog/wp-content/plugins/shop-sync/includes/sync.php on line 118
+[25-Dec-2026 03:00:04 UTC] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted (tried to allocate 20480 bytes) in /srv/blog/wp-includes/class-wpdb.php on line 2349
+[25-Dec-2026 03:00:05 UTC] PHP Parse error:  syntax error, unexpected token "}" in /srv/blog/wp-content/themes/agency/functions.php on line 41
+[25-Dec-2026 10:00:06] WARNING: [pool blog] child 7781 said into stderr: "PHP Fatal error:  Allowed memory size of 268435456 bytes exhausted (tried to allocate 4096 bytes) in /srv/blog/wp-includes/class-wpdb.php on line 2349"

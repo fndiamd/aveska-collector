@@ -123,7 +123,7 @@ func TestServePushEndToEnd(t *testing.T) {
 	// Disk 91% fires at once and reaches the phone.
 	var snap contract.Snapshot
 	json.Unmarshal(contracttest.Load(t, "snapshot.json"), &snap)
-	snap.SampledAt = time.Now().Unix()
+	shiftSample(&snap, time.Now().Unix())
 	sender := heartbeat.New([]config.Watcher{{URL: base, Token: vps.Token}}, nil, quiet)
 	sender.Send(ctx, contract.HeartbeatFrom(snap))
 	sender.Wait()

@@ -163,7 +163,13 @@ func (e *Engine) OnHeartbeat(ctx context.Context, serverID string, hb *contract.
 		}
 	}
 	if hb != nil {
-		return v.judgeServices(srv, hb.Services)
+		if err := v.judgeServices(srv, hb.Services); err != nil {
+			return err
+		}
+		if err := v.judgeSigns(srv, hb.SampledAt, hb.Apps); err != nil {
+			return err
+		}
+		return v.judgeTraffic(srv, hb.Traffic)
 	}
 	return nil
 }
@@ -214,7 +220,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 		}
 	}
 	if !inGrace {
-		errs = append(errs, v.releaseHeld(), v.remind(servers))
+		errs = append(errs, v.releaseHeld(), v.closeReleased(), v.remind(servers))
 	}
 	if now.Sub(e.lastPruned) >= PruneEvery {
 		if err := e.st.Prune(ctx, now); err != nil {
@@ -373,7 +379,7 @@ func pct(v float64) string {
 	return strings.TrimSuffix(s, ".0") + "%"
 }
 
-var labels = map[string]string{SeverityCritical: "KRITIS", SeverityWarning: "PERINGATAN", watchdb.StatusResolved: "PULIH"}
+var labels = map[string]string{SeverityCritical: "KRITIS", SeverityHigh: "PENTING", SeverityWarning: "PERINGATAN", watchdb.StatusResolved: "PULIH"}
 
 func message(severity, title, body string) string {
 	if body == "" {

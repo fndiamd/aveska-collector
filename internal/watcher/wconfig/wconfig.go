@@ -320,6 +320,17 @@ func (c *Config) AppsOn(serverID string) []App {
 	return out
 }
 
+// CollectorApp returns the app on serverID linked to the collector app
+// name, so its alerts can target the app.
+func (c *Config) CollectorApp(serverID, name string) (App, bool) {
+	for _, a := range c.Apps {
+		if a.ServerID != nil && *a.ServerID == serverID && a.CollectorApp != nil && *a.CollectorApp == name {
+			return a, true
+		}
+	}
+	return App{}, false
+}
+
 // WithRevision returns raw with its "revision" field set to rev. Every other
 // field, known or not, is kept, so a newer app can add fields the watcher
 // does not know.

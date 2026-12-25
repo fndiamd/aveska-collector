@@ -132,7 +132,7 @@ func TestServeEndToEnd(t *testing.T) {
 	// The collector's sender delivers to this watcher.
 	var snap contract.Snapshot
 	json.Unmarshal(contracttest.Load(t, "snapshot.json"), &snap)
-	snap.SampledAt = time.Now().Unix()
+	shiftSample(&snap, time.Now().Unix())
 	sender := heartbeat.New([]config.Watcher{{URL: "http://" + addr, Token: tok}}, nil, quiet)
 	sender.Send(ctx, contract.HeartbeatFrom(snap))
 	sender.Wait()
@@ -220,5 +220,17 @@ func TestServeFailsOnBadSettings(t *testing.T) {
 	err := serve(context.Background(), settings{Listen: "127.0.0.1:0", DB: filepath.Join(t.TempDir(), "w.db"), Timezone: "Mars/Olympus"}, quiet, nil)
 	if err == nil || !strings.Contains(err.Error(), "TIMEZONE") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// shiftSample moves the contract snapshot to sampledAt with fresh queue and
+// scheduler signs. The example shows a stopped queue for the app screens;
+// these tests are about other alerts.
+func shiftSample(snap *contract.Snapshot, sampledAt int64) {
+	snap.SampledAt = sampledAt
+	fresh := sampledAt - 20
+	for i := range snap.Apps {
+		snap.Apps[i].QueueSeenAt = &fresh
+		snap.Apps[i].SchedulerSeenAt = &fresh
 	}
 }

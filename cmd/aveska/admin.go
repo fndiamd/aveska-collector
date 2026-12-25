@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/fndiamd/aveska-collector/internal/config"
 	"github.com/fndiamd/aveska-collector/internal/install"
 )
 
@@ -185,6 +186,48 @@ func runWatcher(args []string, stdout, stderr io.Writer) int {
 		do = func(_ context.Context, h *install.Host) error { return h.WatcherList() }
 	case pos[0] == "remove" && len(pos) == 2 && !*tokenStdin:
 		do = func(ctx context.Context, h *install.Host) error { return h.WatcherRemove(ctx, pos[1], *dryRun) }
+	default:
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	h, err := newHost(stdout)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	ctx, stop := adminContext()
+	defer stop()
+	if err := do(ctx, h); err != nil {
+		return fail(stderr, err)
+	}
+	return 0
+}
+
+func runApp(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("app", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dryRun := fs.Bool("dry-run", false, "tampilkan perubahan tanpa menulis file")
+	path := fs.String("path", "", "folder app, contoh /var/www/portal")
+	typ := fs.String("type", "", "laravel atau wordpress")
+	phpLog := fs.String("php-log", "", "log PHP tambahan, misalnya error_log pool PHP-FPM app ini")
+	pos, err := parseMixed(fs, args)
+	if err != nil || len(pos) == 0 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	addFlags := *path != "" || *typ != "" || *phpLog != ""
+	var do func(context.Context, *install.Host) error
+	switch {
+	case pos[0] == "add" && len(pos) == 2:
+		if *path == "" || *typ == "" {
+			fmt.Fprintln(stderr, "aveska: --path dan --type wajib; contoh: sudo aveska app add portal --path /var/www/portal --type laravel")
+			return 2
+		}
+		app := config.App{Name: pos[1], Type: *typ, Path: *path, PHPLog: *phpLog}
+		do = func(ctx context.Context, h *install.Host) error { return h.AppAdd(ctx, app, *dryRun) }
+	case pos[0] == "list" && len(pos) == 1 && !*dryRun && !addFlags:
+		do = func(_ context.Context, h *install.Host) error { return h.AppList() }
+	case pos[0] == "remove" && len(pos) == 2 && !addFlags:
+		do = func(ctx context.Context, h *install.Host) error { return h.AppRemove(ctx, pos[1], *dryRun) }
 	default:
 		fmt.Fprintln(stderr, usage)
 		return 2

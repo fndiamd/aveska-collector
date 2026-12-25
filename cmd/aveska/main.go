@@ -18,7 +18,11 @@ import (
 	"github.com/fndiamd/aveska-collector/internal/collector"
 	"github.com/fndiamd/aveska-collector/internal/config"
 	"github.com/fndiamd/aveska-collector/internal/contract"
+	"github.com/fndiamd/aveska-collector/internal/events"
 	"github.com/fndiamd/aveska-collector/internal/heartbeat"
+	"github.com/fndiamd/aveska-collector/internal/install"
+	"github.com/fndiamd/aveska-collector/internal/journal"
+	"github.com/fndiamd/aveska-collector/internal/logread"
 	"github.com/fndiamd/aveska-collector/internal/query"
 	"github.com/fndiamd/aveska-collector/internal/store"
 )
@@ -35,6 +39,9 @@ const usage = `pemakaian:
   sudo aveska watcher add <url> --token-stdin [--dry-run]
   sudo aveska watcher list
   sudo aveska watcher remove <url> [--dry-run]
+  sudo aveska app add <nama> --path <folder> --type laravel|wordpress [--php-log PATH] [--dry-run]
+  aveska app list
+  sudo aveska app remove <nama> [--dry-run]
   aveska version`
 
 func main() {
@@ -70,6 +77,8 @@ func run(args []string, env lookupEnv, stdout, stderr io.Writer) int {
 		return runKey(args[1:], stdout, stderr)
 	case "watcher":
 		return runWatcher(args[1:], stdout, stderr)
+	case "app":
+		return runApp(args[1:], stdout, stderr)
 	case "doctor":
 		return runDoctor(args[1:], stdout, stderr)
 	}
@@ -99,7 +108,18 @@ func serve(args []string, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	hb := heartbeat.New(cfg.Watchers, nil, log)
+	var sender collector.EventSender
+	if len(cfg.Watchers) > 0 {
+		sender = events.New(cfg.Watchers, nil, log)
+	}
 	srv := collector.NewServer(collector.Config{
+		Readers: readers(cfg),
+		ReaderStatus: func(st logread.Status) {
+			if err := logread.WriteStatus(filepath.Join(filepath.Dir(*dbPath), logread.StatusFile), st); err != nil {
+				log.Warn("write reader status", "err", err)
+			}
+		},
+		Events:   sender,
 		Interval: *interval,
 		Open: func(ctx context.Context) (collector.Saver, error) {
 			return store.Open(ctx, *dbPath)
@@ -124,6 +144,17 @@ func serve(args []string, stderr io.Writer) int {
 	}
 	log.Info("collector stopped")
 	return 0
+}
+
+// readers returns the log sources of the configuration.
+func readers(cfg config.Config) []logread.Reader {
+	j := journal.Journalctl{}
+	return []logread.Reader{
+		&logread.SSH{Journal: j, SelfUser: install.User},
+		&logread.OOM{Journal: j},
+		&logread.Apps{Apps: cfg.Apps},
+		&logread.Nginx{Paths: cfg.AccessLogPaths(), Optional: cfg.AccessLogs == nil},
+	}
 }
 
 // runQuery answers one command. Over SSH the forced command is

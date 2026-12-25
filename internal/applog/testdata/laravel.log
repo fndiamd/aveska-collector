@@ -1,0 +1,21 @@
+[2026-12-25 10:00:01] production.INFO: User logged in {"userId":42}
+[2026-12-25 10:00:02] production.ERROR: SQLSTATE[HY000] [2002] Connection refused (Connection: mysql, SQL: select * from `users` where `email` = budi@example.com limit 1) {"userId":42,"exception":"[object] (Illuminate\\Database\\QueryException(code: 2002): SQLSTATE[HY000] [2002] Connection refused (Connection: mysql, SQL: select * from `users` where `email` = budi@example.com limit 1) at /var/www/portal/vendor/laravel/framework/src/Illuminate/Database/Connection.php:825)
+[stacktrace]
+#0 /var/www/portal/vendor/laravel/framework/src/Illuminate/Database/Connection.php(779): Illuminate\\Database\\Connection->runQueryCallback()
+#1 /var/www/portal/app/Http/Controllers/UserController.php(42): Illuminate\\Database\\Query\\Builder->first()
+#2 {main}
+
+[previous exception] [object] (PDOException(code: 2002): SQLSTATE[HY000] [2002] Connection refused at /var/www/portal/vendor/laravel/framework/src/Illuminate/Database/Connectors/Connector.php:65)
+"}
+[2026-12-25 10:00:03] production.ERROR: SQLSTATE[HY000] [2002] Connection refused (Connection: mysql, SQL: select * from `users` where `email` = siti@example.org limit 1) {"exception":"[object] (Illuminate\\Database\\QueryException(code: 2002): SQLSTATE[HY000] [2002] Connection refused at /var/www/portal/vendor/laravel/framework/src/Illuminate/Database/Connection.php:825)
+[stacktrace]
+#0 /var/www/portal/app/Http/Controllers/UserController.php(42): Illuminate\\Database\\Query\\Builder->first()
+"}
+[2026-12-25T10:00:04.123456+07:00] production.CRITICAL: App\Jobs\SyncContentJob has been attempted too many times. {"exception":"[object] (Illuminate\\Queue\\MaxAttemptsExceededException(code: 0): App\\Jobs\\SyncContentJob has been attempted too many times. at /var/www/portal/vendor/laravel/framework/src/Illuminate/Queue/MaxAttemptsExceededException.php:24)
+[stacktrace]
+#0 /var/www/portal/vendor/laravel/framework/src/Illuminate/Queue/Worker.php(785): Illuminate\\Queue\\MaxAttemptsExceededException::forJob()
+#1 /var/www/portal/app/Jobs/SyncContentJob.php(30): handle()
+"}
+[2026-12-25 10:00:05] production.ERROR: Payment webhook rejected for order 9912 token=abc123secret [] []
+[2026-12-25 10:00:06] production.WARNING: Slow query 1200ms
+[2026-12-25 10:00:07] local.ERROR: Payment webhook rejected for order 10045 token=zzz [] []

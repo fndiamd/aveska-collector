@@ -16,7 +16,9 @@ sudo aveska key remove <fingerprint>
 sudo aveska watcher add <url> --token-stdin
 sudo aveska watcher list
 sudo aveska watcher remove <url>
-sudo aveska app add <nama> --path <folder> --type laravel|wordpress
+sudo aveska app add <nama> --path <folder> --type laravel|wordpress [--php-log PATH]
+aveska app list
+sudo aveska app remove <nama>
 ```
 
 `--token-stdin` menjaga token tidak tersimpan di riwayat shell. Semua perintah yang mengubah sistem harus aman dijalankan ulang dan mendukung `--dry-run`.
@@ -30,6 +32,7 @@ sudo aveska app add <nama> --path <folder> --type laravel|wordpress
 | `/opt/aveska/.ssh/authorized_keys` | Key HP | `root:root` 644 |
 | `/var/lib/aveska/metrics.db` | SQLite, mode WAL | `aveska` 600 |
 | `/var/lib/aveska/watchers.json` | Status pengiriman heartbeat | `aveska` 600 |
+| `/var/lib/aveska/readers.json` | Hasil pembaca log di sampel terakhir, dibaca `doctor` | `aveska` 600 |
 
 ## Sumber data
 
@@ -55,9 +58,24 @@ Installer menawarkan service yang ditemukan, seperti nginx, php-fpm, mysql, mari
 ```json
 {
   "services": ["nginx", "php8.3-fpm", "mysql"],
-  "watchers": [{"url": "https://watcher.example.com", "token": "vps_..."}]
+  "watchers": [{"url": "https://watcher.example.com", "token": "vps_..."}],
+  "apps": [
+    {"name": "portal-data", "type": "laravel", "path": "/var/www/portal"},
+    {"name": "blog", "type": "wordpress", "path": "/srv/blog", "phpLog": "/var/log/php8.3-fpm-blog.log"}
+  ],
+  "accessLogs": ["/var/log/nginx/access.log"]
 }
 ```
+
+`apps` diisi oleh `aveska app add`. Nama app memakai pola `[a-z0-9-]{1,40}`, dipakai di query `errors <app>` dan di `collectorApp` konfigurasi aplikasi. `app add` memeriksa folder: Laravel harus punya `artisan`, WordPress harus punya `wp-content`. Maksimal 50 app.
+
+| Jenis | Log yang dibaca |
+|---|---|
+| `laravel` | File `storage/logs/laravel*.log` yang paling baru diubah, jadi channel `single` dan `daily` sama-sama terbaca |
+| `wordpress` | `wp-content/debug.log`; aktifkan `WP_DEBUG_LOG` dan matikan `WP_DEBUG_DISPLAY` |
+| `phpLog` | Log PHP tambahan, misalnya `php_admin_value[error_log]` pool PHP-FPM app itu |
+
+`accessLogs` berisi access log nginx berformat `combined`. Kalau field ini tidak ada, collector membaca `/var/log/nginx/access.log` bila ada; daftar kosong mematikan statistik trafik. Maksimal 20 file.
 
 `watchers` diisi oleh `aveska watcher add`. Alamat wajib `https`, kecuali `http` ke `127.0.0.1` atau `localhost` untuk uji. Karena file ini memuat token, izinnya tetap `root:aveska` 640.
 
@@ -81,12 +99,21 @@ Service yang tidak dikenal systemd dilaporkan `active: false`. Kalau `systemctl`
 
 ## Membaca log
 
+- journald dibaca lewat `journalctl -o json` dengan cursor entri terakhir, karena format file journal tidak punya pembaca Go murni yang stabil dan collector dibangun tanpa cgo. Setiap sampel membaca maksimal 5.000 entri per sumber dan batas waktu 20 detik; sisanya diteruskan sampel berikutnya.
+- Pembaca yang melewati batas waktu dilewati sampai selesai, dan pembaca yang gagal tidak menghentikan pembaca lain. Log collector hanya mencatat saat pembaca mulai gagal dan saat pulih.
 - Simpan inode dan posisi baca. Tangani rotasi, truncate, dan baris yang belum selesai.
-- Batasi jumlah byte per siklus. Lompati ke akhir file saat pertama kali dipasang.
+- Batasi jumlah byte per siklus (4 MB per file). Lompati ke akhir file saat pertama kali dipasang. File yang belum ada saat itu dibaca dari awal begitu muncul, karena isinya pasti baru.
 - Fingerprint error: kelas exception + pesan tanpa angka, UUID, dan nilai dalam kutip + file asal.
 - Sensor email, bearer token, password, dan query string sebelum disimpan. Jangan simpan stack trace penuh.
 - Di belakang Cloudflare, nginx harus memakai `real_ip`. Tanpa itu, IP yang tercatat milik Cloudflare; `doctor` memperingatkan kasus ini.
-- `doctor` menampilkan perintah `setfacl` yang disarankan kalau log tidak terbaca. Installer tidak mengubah izin folder aplikasi.
+- `doctor` menampilkan perintah `setfacl` yang disarankan kalau log tidak terbaca. Installer tidak mengubah izin folder aplikasi. Untuk Laravel:
+
+```
+sudo setfacl -R -m u:aveska:rX /var/www/portal/storage/logs
+sudo setfacl -d -m u:aveska:rX /var/www/portal/storage/logs
+```
+
+`doctor` membaca hasil itu dari `/var/lib/aveska/readers.json`, yang ditulis collector setiap sampel sebagai user `aveska`, jadi hasilnya sama dengan yang dialami collector.
 
 ## Queue dan scheduler Laravel
 

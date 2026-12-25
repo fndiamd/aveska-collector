@@ -23,6 +23,11 @@
       "active": false
     }
   ],
+  "traffic": {
+    "requests5m": 1200,
+    "errors5xx5m": 3,
+    "baselinePerMin": 180.5
+  },
   "apps": [
     {
       "name": "portal-data",

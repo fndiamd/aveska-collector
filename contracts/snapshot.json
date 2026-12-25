@@ -47,6 +47,35 @@
       "ip": "100.64.0.5"
     }
   },
+  "traffic": {
+    "requests1h": 15234,
+    "status": {
+      "2xx": 14010,
+      "3xx": 820,
+      "4xx": 392,
+      "5xx": 12
+    },
+    "topIps": [
+      {
+        "ip": "198.51.100.7",
+        "count": 2210
+      },
+      {
+        "ip": "203.0.113.80",
+        "count": 1180
+      }
+    ],
+    "topPaths": [
+      {
+        "path": "/api/sync",
+        "count": 4820
+      },
+      {
+        "path": "/",
+        "count": 1930
+      }
+    ]
+  },
   "apps": [
     {
       "name": "portal-data",

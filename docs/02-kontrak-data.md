@@ -39,7 +39,15 @@ Kode: `unknown_command`, `invalid_argument`, `not_found`, `unavailable`.
 - `invalid_argument`: jumlah argumen salah, nilai di luar daftar, atau ada spasi ganda, tab, dan karakter lain.
 - `unavailable`: collector belum menyimpan sampel atau database tidak bisa dibaca.
 
-Sampai pembaca log ada (Tahap 9), semua field di `security` bernilai `null`, `apps` berupa daftar kosong, dan `errors <app>` menjawab `not_found`.
+**Keamanan.** `security` dibaca dari journald (`sshd` dan `sshd-session`). `failedLogins24h` adalah jumlah percobaan gagal 24 jam terakhir: setiap baris `Failed <metode>`, ditambah koneksi yang ditutup sebelum login (`[preauth]`) tanpa baris `Failed`. `topFailedIp` adalah IP dengan percobaan gagal terbanyak dalam 24 jam, `null` kalau tidak ada. `lastLogin` adalah login berhasil terakhir, termasuk riwayat journald 30 hari yang dibaca saat collector pertama dipasang. Login user `aveska` (aplikasi sendiri) tidak dihitung. Kalau journald tidak terbaca, ketiganya `null`.
+
+**App.** `apps` berisi app dari `sudo aveska app add`. `queueSeenAt` dan `schedulerSeenAt` adalah waktu ubah file `storage/framework/aveska-queue` dan `aveska-schedule` (khusus Laravel), `null` kalau file belum ada. `errors24h` adalah jumlah error 24 jam terakhir, `null` kalau log app tidak terbaca. `errors <app>` menjawab `not_found` untuk nama yang tidak ada di `apps`.
+
+**Error.** `errors <app>` berisi kelompok yang muncul dalam 24 jam terakhir, terbanyak dulu, maksimal 100. `count` dihitung dalam 24 jam itu, `firstAt` adalah pertama kali kelompok itu terlihat. `fingerprint` 12 karakter hex dari jenis, pesan tanpa angka, UUID, dan nilai dalam kutip, serta lokasi. `message` contoh pesan terakhir, satu baris, maksimal 300 karakter, sudah disensor. `location` adalah file asal tanpa `.php` (frame pertama di luar `vendor/`), atau `plugin:<nama>` dan `theme:<nama>` untuk WordPress.
+
+Yang dihitung sebagai error: Laravel tingkat `ERROR` ke atas; PHP `Fatal error`, `Parse error`, dan exception yang tidak tertangkap. Warning, notice, dan deprecated diabaikan.
+
+**Trafik.** `traffic` dihitung dari access log nginx untuk 60 menit terakhir, `null` kalau tidak ada access log yang terbaca. `status` berisi jumlah per kelas status. `topIps` dan `topPaths` maksimal 5, terbanyak dulu; path tanpa query string dan dipotong 200 karakter. Keduanya disimpan di memori, jadi setelah collector menyala ulang hanya menghitung sejak saat itu; per menit maksimal 1.000 IP dan 1.000 path diingat.
 
 Polling cukup memakai `snapshot` pada satu koneksi SSH yang tetap terbuka. Data berubah tiap 60 detik, jadi `sampledAt` ditampilkan sebagai waktu data, bukan waktu polling.
 
@@ -60,7 +68,17 @@ Token VPS berbentuk `vps_` diikuti 43 karakter base64url (256 bit acak). Watcher
 
 - `POST /v1/heartbeat` menjawab `204` tanpa isi. Isi dibatasi 256 KB.
 - Watcher memakai waktu terimanya sendiri untuk menilai VPS mati, bukan `sampledAt`. Heartbeat yang terlambat atau dobel tetap menandai VPS hidup, tetapi nilainya hanya dipakai kalau `sampledAt` lebih baru dari yang tersimpan.
-- `POST /v1/events` menjawab `204`. Sampai pembaca log ada (Tahap 9), isinya hanya diperiksa bentuknya dan belum dinilai.
+- Heartbeat memuat `traffic` dari access log nginx, `null` kalau tidak ada: jumlah request dan respons 5xx dalam 5 menit penuh terakhir (menit yang sedang berjalan tidak ikut), serta `baselinePerMin`, yaitu rata-rata request per menit pada jam yang sama (UTC) selama 7 hari sebelumnya. `baselinePerMin` bernilai `null` sampai collector punya data 7 hari.
+- `POST /v1/events` menjawab `204`. Maksimal 100 event per permintaan. `id` 1-64 karakter `[A-Za-z0-9_-]`. Event dengan `type` yang tidak dikenal diabaikan, jadi collector yang lebih baru tetap diterima.
+
+| `type` | `data` | Kapan dikirim |
+|---|---|---|
+| `ssh_login` | `user`, `ip`, `newIp` | Setiap login SSH berhasil, kecuali user `aveska`. `newIp` bernilai `true` kalau IP itu belum terlihat login berhasil dalam 90 hari, termasuk riwayat journald 30 hari saat collector pertama dipasang |
+| `ssh_failed_burst` | `ip`, `count`, `windowSec` | Lebih dari 20 percobaan gagal dari satu IP dalam 5 menit; paling sering sekali per 30 menit per IP |
+| `oom_kill` | `process`, `pid` | Kernel mematikan proses karena kehabisan memori |
+| `app_error_new` | `app`, `fingerprint`, `type`, `message`, `location` | Fingerprint error belum pernah terlihat dalam 30 hari; maksimal 5 per app per sampel |
+
+Collector menyimpan event di SQLite (maksimal 1.000, paling lama 24 jam) dan mengirimnya berurutan ke setiap watcher, maksimal 100 per permintaan. Pengiriman yang gagal diulang dengan jeda 30 detik yang berlipat dua sampai 30 menit. Watcher baru hanya menerima event sejak ia ditambahkan.
 - Gagal dijawab dengan JSON yang sama seperti error query: `{"v": 1, "error": {"code": "...", "message": "..."}}`. Kode di bawah berlaku untuk semua endpoint watcher.
 
 | Kode | HTTP | Arti |
@@ -131,7 +149,7 @@ Ketukan membuka `/server/{targetId}` atau `/app/{targetId}`, dan `/alerts` kalau
 |---|---|---|
 | VPS mati | Tidak ada heartbeat 3 menit | `critical` |
 | App mati | 3 cek gagal berturut-turut | `critical` |
-| Login SSH berhasil dari IP baru | Setiap kejadian | `high` |
+| Login SSH berhasil dari IP baru | Setiap kejadian (`newIp`) | `high` |
 | RAM tinggi | ≥ 90% selama 5 menit | `warning` |
 | Disk tinggi | ≥ 80% | `warning` |
 | Service berhenti | 2 sampel berturut-turut | `warning` |
@@ -158,7 +176,10 @@ Batas RAM dan disk bisa diubah di aplikasi. Lonjakan trafik baru dinilai setelah
 - Pesan yang gagal dikirim diulang berurutan dengan jeda 30 detik yang berlipat dua sampai 30 menit, lalu dibuang setelah 24 jam. Telegram dan push punya antrean sendiri; urutan push dijaga per HP. Kalau FCM menjawab `QUOTA_EXCEEDED`, jeda minimal 1 menit. Token HP yang dinyatakan `UNREGISTERED` dihapus.
 - Kalau cek URL gagal, watcher memastikan dulu koneksinya sendiri dengan membuka koneksi TCP ke `NET_CHECK` (bawaan `1.1.1.1:443` dan `8.8.8.8:443`, hasilnya diingat 30 detik). Kalau watcher sendiri offline, kegagalan itu tidak dihitung.
 - Service berhenti memakai dua sampel heartbeat yang diterapkan berturut-turut: sampel pertama membuka alert `pending`, sampel kedua membuatnya `firing`. Service yang `active: null` tidak mengubah apa pun. Service yang hilang dari heartbeat ditutup tanpa pesan.
-- Queue dan scheduler, login, OOM, error aplikasi, 5xx, dan lonjakan trafik dinilai mulai Tahap 9, setelah pembaca log ada.
+- Aturan dari event (login IP baru, lonjakan login gagal, OOM, error aplikasi baru) bersifat sekali kirim: alert langsung `firing` lalu ditutup tanpa pesan pulih setelah pesannya terkirim. Kalau ditahan jam tenang, alert tetap `firing` sampai dikirim dalam ringkasan. Satu alert per kejadian: subjeknya IP, nama proses, atau fingerprint.
+- Error aplikasi baru dan tanda queue atau scheduler memakai target `app` kalau ada app di konfigurasi dengan `serverId` VPS itu dan `collectorApp` sama dengan nama app di collector. Kalau tidak ada, targetnya `server` dengan nama app di judul.
+- Queue dan scheduler hanya dinilai setelah tandanya pernah terlihat, dengan umur dihitung dari `sampledAt`. Kalau scheduler berhenti, alert queue tidak dikirim karena penyebabnya scheduler. Pulih saat tandanya kembali baru.
+- Lonjakan error 5xx dan lonjakan trafik dinilai dari `traffic` di heartbeat dan pulih saat syaratnya tidak terpenuhi lagi. Lonjakan trafik memakai rata-rata 5 menit terakhir per menit.
 
 ### Jam tenang
 

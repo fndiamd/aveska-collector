@@ -88,6 +88,14 @@ func (h *Host) WatcherRemove(ctx context.Context, rawURL string, dryRun bool) er
 // editWatchers rewrites the watcher list in config.json under the lock and
 // restarts a running collector so it reads the new list.
 func (h *Host) editWatchers(ctx context.Context, dryRun bool, fn func([]config.Watcher) ([]config.Watcher, error), report func(changed bool)) error {
+	return h.editConfig(ctx, dryRun, "daftar watcher berubah", func(cur []byte) ([]byte, error) {
+		return listContent(cur, "watchers", fn)
+	}, report)
+}
+
+// editConfig rewrites config.json under the lock and restarts a running
+// collector so it reads the change.
+func (h *Host) editConfig(ctx context.Context, dryRun bool, why string, content func(cur []byte) ([]byte, error), report func(changed bool)) error {
 	if !exists(h.P(ConfigDir)) {
 		return errors.New("collector belum terpasang, jalankan: sudo aveska install --key \"...\"")
 	}
@@ -101,11 +109,9 @@ func (h *Host) editWatchers(ctx context.Context, dryRun bool, fn func([]config.W
 	var cfgChanged bool
 	_, active := h.unitState(ctx)
 	steps := []step{
-		h.fileStep("konfigurasi "+ConfigPath+" root:aveska 640", ConfigPath, 0o640, owner{"root", User}, func(cur []byte) ([]byte, error) {
-			return watchersContent(cur, fn)
-		}, &cfgChanged),
+		h.fileStep("konfigurasi "+ConfigPath+" root:aveska 640", ConfigPath, 0o640, owner{"root", User}, content, &cfgChanged),
 		{
-			desc:   "systemctl restart " + UnitName + " (daftar watcher berubah)",
+			desc:   "systemctl restart " + UnitName + " (" + why + ")",
 			needed: func() (bool, error) { return cfgChanged && active, nil },
 			apply:  func() error { return h.run(ctx, "systemctl", "restart", UnitName) },
 		},
@@ -117,11 +123,11 @@ func (h *Host) editWatchers(ctx context.Context, dryRun bool, fn func([]config.W
 	return nil
 }
 
-// watchersContent applies fn to the watcher list of cur and keeps every
+// listContent applies fn to the list under key in cur and keeps every
 // other field.
-func watchersContent(cur []byte, fn func([]config.Watcher) ([]config.Watcher, error)) ([]byte, error) {
+func listContent[T any](cur []byte, key string, fn func([]T) ([]T, error)) ([]byte, error) {
 	fields := map[string]json.RawMessage{}
-	var ws []config.Watcher
+	var list []T
 	if cur != nil {
 		if _, err := config.Parse(bytes.NewReader(cur)); err != nil {
 			return nil, fmt.Errorf("%s tidak valid, perbaiki dulu: %w", ConfigPath, err)
@@ -129,28 +135,28 @@ func watchersContent(cur []byte, fn func([]config.Watcher) ([]config.Watcher, er
 		if err := json.Unmarshal(cur, &fields); err != nil {
 			return nil, err
 		}
-		if raw, ok := fields["watchers"]; ok {
-			if err := json.Unmarshal(raw, &ws); err != nil {
+		if raw, ok := fields[key]; ok {
+			if err := json.Unmarshal(raw, &list); err != nil {
 				return nil, err
 			}
 		}
 	}
-	before, _ := json.Marshal(ws)
-	ws, err := fn(append([]config.Watcher(nil), ws...))
+	before, _ := json.Marshal(list)
+	list, err := fn(append([]T(nil), list...))
 	if err != nil {
 		return nil, err
 	}
-	if after, _ := json.Marshal(ws); cur != nil && bytes.Equal(before, after) {
+	if after, _ := json.Marshal(list); cur != nil && bytes.Equal(before, after) {
 		return cur, nil
 	}
-	if ws == nil {
-		ws = []config.Watcher{}
+	if list == nil {
+		list = []T{}
 	}
-	raw, err := json.Marshal(ws)
+	raw, err := json.Marshal(list)
 	if err != nil {
 		return nil, err
 	}
-	fields["watchers"] = raw
+	fields[key] = raw
 	if _, ok := fields["services"]; !ok {
 		fields["services"] = json.RawMessage("[]")
 	}

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Integration test for Tahap 3 and 4: a collector and two watchers in one
+# Integration test for Tahap 3, 4, and 9: a collector and two watchers in one
 # Ubuntu 24.04 container with systemd. Telegram is replaced by a local fake.
 # Proves: aveska-watcher install works and is safe to repeat, heartbeats
 # reach both watchers, a stopped collector raises one alert after about 3
 # minutes and one recovery message, restarting a watcher raises nothing,
-# tokens are stored only as hashes, a pairing code works once, a stale
+# tokens are stored only as hashes, an SSH login from a new address reaches
+# both watchers once through the event queue, a pairing code works once, a stale
 # config revision gets 409, an app is down after 3 failed checks and not 1,
 # phone and VPS tokens are refused on the other side, and a revoked phone
 # token is refused at once.
@@ -154,6 +155,17 @@ c /usr/local/bin/aveska doctor | grep watcher
 [ "$(c /usr/local/bin/aveska doctor | grep -c '\[OK\] watcher http://127.0.0.1:808[12]: heartbeat terakhir diterima')" -eq 2 ] || fail "collector doctor does not see both deliveries"
 w1 doctor | tee "$WORK/wdoctor.txt"
 pass "two watchers receive heartbeats from the same VPS"
+
+echo "# events reach both watchers"
+# A login from an address never seen before, written to the real journal.
+c logger -t sshd "Accepted publickey for deploy from 192.0.2.99 port 40000 ssh2: ED25519 SHA256:x"
+for chat in 1 2; do wait_count $chat "Login SSH ke vps-uji dari IP baru" 1 150; done
+c logger -t sshd "Accepted publickey for deploy from 192.0.2.99 port 40001 ssh2: ED25519 SHA256:x"
+sleep 75
+for chat in 1 2; do
+	[ "$(count $chat 'dari IP baru')" -eq 1 ] || fail "chat $chat: known address alerted again"
+done
+pass "an SSH login from a new address reaches both watchers once, through the event queue"
 
 echo "# collector stops: one alert after about 3 minutes"
 c systemctl stop aveska
