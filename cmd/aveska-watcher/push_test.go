@@ -141,7 +141,7 @@ func TestServePushEndToEnd(t *testing.T) {
 	}
 	alert := got[1]
 	data := alert["data"].(map[string]any)
-	if alert["token"] != "fcm-phone-1" || data["targetType"] != "server" || data["targetId"] != "s1" || data["level"] != "warning" ||
+	if alert["fid"] != "fcm-phone-1" || data["targetType"] != "server" || data["targetId"] != "s1" || data["level"] != "warning" ||
 		!strings.Contains(alert["notification"].(map[string]any)["title"].(string), "Disk") {
 		t.Errorf("alert push = %+v", alert)
 	}

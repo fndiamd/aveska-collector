@@ -114,7 +114,7 @@ VPS dan app yang hilang dari konfigurasi baru berhenti dipantau: token, status, 
 
 **Saluran notifikasi.** `notify.telegram` di konfigurasi bernilai `true` kalau tidak ada. `true` mengirim setiap pesan ke Telegram dan ke push. `false` menjadikan Telegram cadangan: pesan ke Telegram hanya kalau push tidak diterima FCM untuk HP mana pun dalam 2 menit, atau tidak ada HP dengan push. Kalau push watcher tidak aktif, Telegram selalu dipakai. Kalau Telegram tidak diatur, pesan hanya lewat push.
 
-**Isi push.** Watcher mengirim pesan FCM HTTP v1 ke token setiap HP yang menyalakan push. Baris pertama pesan menjadi judul, sisanya isi. Channel Android `critical` dengan prioritas tinggi untuk alert `critical`, `default` untuk yang lain, termasuk pesan pulih. `tag` sama dengan id alert, jadi pesan pulih dan pengingat mengganti notifikasi sebelumnya. Field `data` (semua string):
+**Isi push.** Watcher mengirim pesan FCM HTTP v1 ke setiap HP yang menyalakan push, dengan target `fid`. Nilai `token` di `PUT /v1/device/push` adalah Firebase Installation ID (FID) dari `FirebaseMessaging.register()`; registration token lama sudah deprecated di FCM. Baris pertama pesan menjadi judul, sisanya isi. Channel Android `critical` dengan prioritas tinggi untuk alert `critical`, `default` untuk yang lain, termasuk pesan pulih. `tag` sama dengan id alert, jadi pesan pulih dan pengingat mengganti notifikasi sebelumnya. Field `data` (semua string):
 
 | Field | Isi |
 |---|---|

@@ -227,7 +227,8 @@ func (f *FCM) fetchToken(ctx context.Context) (string, time.Time, error) {
 	return r.AccessToken, now.Add(time.Duration(r.ExpiresIn) * time.Second), nil
 }
 
-// Send delivers m to the phone with token. It returns ErrUnregistered when
+// Send delivers m to the phone with token, the Firebase Installation ID
+// (FID) the app registered; FCM deprecated registration tokens for it. It returns ErrUnregistered when
 // the token is gone, a *PermanentError when retrying cannot help, and a
 // *RetryAfterError when FCM asks to wait.
 func (f *FCM) Send(ctx context.Context, token string, m PushMessage) error {
@@ -248,7 +249,7 @@ func (f *FCM) Send(ctx context.Context, token string, m PushMessage) error {
 		data = map[string]string{}
 	}
 	body, _ := json.Marshal(map[string]any{"message": map[string]any{
-		"token":        token,
+		"fid":          token,
 		"notification": map[string]string{"title": m.Title, "body": m.Body},
 		"data":         data,
 		"android": map[string]any{

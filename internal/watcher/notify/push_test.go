@@ -37,7 +37,7 @@ type fakeFCM struct {
 type fcmSend struct {
 	Path, Auth string
 	Message    struct {
-		Token        string            `json:"token"`
+		Token        string            `json:"fid"`
 		Notification map[string]string `json:"notification"`
 		Data         map[string]string `json:"data"`
 		Android      struct {

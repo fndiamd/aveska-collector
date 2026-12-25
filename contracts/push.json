@@ -1,6 +1,6 @@
 {
   "message": {
-    "token": "TOKEN-FCM-HP",
+    "fid": "FID-HP",
     "notification": {
       "title": "[KRITIS] VPS db-prod-1 tidak mengirim kabar",
       "body": "Kabar terakhir 10:02 WIB, 3 menit lalu. App terkait: Portal data."
