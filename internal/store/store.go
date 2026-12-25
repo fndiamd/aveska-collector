@@ -39,7 +39,7 @@ type Store struct {
 	db *sql.DB
 }
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 var migrations = []string{
 	`CREATE TABLE samples (
@@ -54,6 +54,68 @@ var migrations = []string{
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		t INTEGER NOT NULL,
 		snapshot TEXT NOT NULL
+	);`,
+
+	// Tahap 9: log readers and the event queue.
+	`CREATE TABLE log_positions (
+		key TEXT PRIMARY KEY,
+		inode INTEGER NOT NULL DEFAULT 0,
+		offset INTEGER NOT NULL DEFAULT 0,
+		cursor TEXT NOT NULL DEFAULT ''
+	);
+	CREATE TABLE events (
+		seq INTEGER PRIMARY KEY AUTOINCREMENT,
+		id TEXT NOT NULL UNIQUE,
+		at INTEGER NOT NULL,
+		body TEXT NOT NULL
+	);
+	CREATE TABLE event_cursors (
+		url TEXT PRIMARY KEY,
+		seq INTEGER NOT NULL,
+		attempts INTEGER NOT NULL DEFAULT 0,
+		next_at INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE TABLE ssh_failed (
+		minute INTEGER NOT NULL,
+		ip TEXT NOT NULL,
+		n INTEGER NOT NULL,
+		PRIMARY KEY (minute, ip)
+	) WITHOUT ROWID;
+	CREATE TABLE ssh_known_ips (
+		ip TEXT PRIMARY KEY,
+		last_at INTEGER NOT NULL
+	) WITHOUT ROWID;
+	CREATE TABLE ssh_last_login (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		at INTEGER NOT NULL,
+		user TEXT NOT NULL,
+		ip TEXT NOT NULL
+	);
+	CREATE TABLE error_groups (
+		app TEXT NOT NULL,
+		fingerprint TEXT NOT NULL,
+		type TEXT NOT NULL,
+		message TEXT NOT NULL,
+		location TEXT NOT NULL,
+		first_at INTEGER NOT NULL,
+		last_at INTEGER NOT NULL,
+		PRIMARY KEY (app, fingerprint)
+	) WITHOUT ROWID;
+	CREATE TABLE error_hits (
+		app TEXT NOT NULL,
+		fingerprint TEXT NOT NULL,
+		minute INTEGER NOT NULL,
+		n INTEGER NOT NULL,
+		PRIMARY KEY (app, fingerprint, minute)
+	) WITHOUT ROWID;
+	CREATE INDEX error_hits_minute ON error_hits (minute);
+	CREATE TABLE http_minutes (
+		t INTEGER PRIMARY KEY,
+		total INTEGER NOT NULL,
+		s2 INTEGER NOT NULL,
+		s3 INTEGER NOT NULL,
+		s4 INTEGER NOT NULL,
+		s5 INTEGER NOT NULL
 	);`,
 }
 

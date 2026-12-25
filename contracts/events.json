@@ -7,17 +7,39 @@
       "at": 1798109340,
       "data": {
         "user": "deploy",
-        "ip": "192.0.2.10"
+        "ip": "192.0.2.10",
+        "newIp": true
       }
     },
     {
       "id": "01JFX2ABCDEG",
+      "type": "ssh_failed_burst",
+      "at": 1798109345,
+      "data": {
+        "ip": "192.0.2.44",
+        "count": 37,
+        "windowSec": 300
+      }
+    },
+    {
+      "id": "01JFX2ABCDEH",
+      "type": "oom_kill",
+      "at": 1798109350,
+      "data": {
+        "process": "php-fpm8.3",
+        "pid": 48211
+      }
+    },
+    {
+      "id": "01JFX2ABCDEJ",
       "type": "app_error_new",
       "at": 1798109360,
       "data": {
         "app": "portal-data",
-        "fingerprint": "a1b2c3d4",
-        "type": "MaxAttemptsExceededException"
+        "fingerprint": "a1b2c3d4e5f6",
+        "type": "MaxAttemptsExceededException",
+        "message": "App\\Jobs\\SyncContentJob has been attempted too many times.",
+        "location": "SyncContentJob"
       }
     }
   ]

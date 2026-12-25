@@ -12,7 +12,11 @@ type Snapshot struct {
 	Resources Resources `json:"resources"`
 	Services  []Service `json:"services"`
 	Security  Security  `json:"security"`
+	Traffic   *Traffic  `json:"traffic"`
 	Apps      []App     `json:"apps"`
+
+	// HeartbeatTraffic is sent to watchers but not stored in the snapshot.
+	HeartbeatTraffic *HeartbeatTraffic `json:"-"`
 }
 
 // Host describes the machine.
@@ -48,7 +52,8 @@ type Service struct {
 	Active *bool  `json:"active"`
 }
 
-// Security summarises SSH logins. Empty until the log readers exist.
+// Security summarises SSH logins from journald. Nil fields mean the journal
+// could not be read.
 type Security struct {
 	FailedLogins24h *int       `json:"failedLogins24h"`
 	TopFailedIP     *string    `json:"topFailedIp"`
@@ -60,6 +65,35 @@ type LastLogin struct {
 	At   int64  `json:"at"`
 	User string `json:"user"`
 	IP   string `json:"ip"`
+}
+
+// Traffic summarises the nginx access logs over the last hour.
+type Traffic struct {
+	Requests1h int64         `json:"requests1h"`
+	Status     TrafficStatus `json:"status"`
+	TopIPs     []IPCount     `json:"topIps"`
+	TopPaths   []PathCount   `json:"topPaths"`
+}
+
+// TrafficStatus counts responses per status class.
+type TrafficStatus struct {
+	S2xx int64 `json:"2xx"`
+	S3xx int64 `json:"3xx"`
+	S4xx int64 `json:"4xx"`
+	S5xx int64 `json:"5xx"`
+}
+
+// IPCount is one client address and its number of requests.
+type IPCount struct {
+	IP    string `json:"ip"`
+	Count int64  `json:"count"`
+}
+
+// PathCount is one request path, without query string, and its number of
+// requests.
+type PathCount struct {
+	Path  string `json:"path"`
+	Count int64  `json:"count"`
 }
 
 // App is a web application registered with the collector.
@@ -135,8 +169,41 @@ type Heartbeat struct {
 	SampledAt int64              `json:"sampledAt"`
 	Resources HeartbeatResources `json:"resources"`
 	Services  []Service          `json:"services"`
+	Traffic   *HeartbeatTraffic  `json:"traffic"`
 	Apps      []HeartbeatApp     `json:"apps"`
 }
+
+// HeartbeatTraffic carries what the watcher needs for the 5xx and traffic
+// spike rules.
+type HeartbeatTraffic struct {
+	Requests5m  int64 `json:"requests5m"`
+	Errors5xx5m int64 `json:"errors5xx5m"`
+	// BaselinePerMin is the average requests per minute in the same UTC hour
+	// over the previous 7 days; nil until 7 days of data exist.
+	BaselinePerMin *float64 `json:"baselinePerMin"`
+}
+
+// Event is one entry of POST /v1/events (contracts/events.json).
+type Event struct {
+	ID   string         `json:"id"`
+	Type string         `json:"type"`
+	At   int64          `json:"at"`
+	Data map[string]any `json:"data"`
+}
+
+// Events is the body of POST /v1/events.
+type Events struct {
+	V      int     `json:"v"`
+	Events []Event `json:"events"`
+}
+
+// Event types from docs/02-kontrak-data.md.
+const (
+	EventSSHLogin       = "ssh_login"
+	EventSSHFailedBurst = "ssh_failed_burst"
+	EventOOMKill        = "oom_kill"
+	EventAppErrorNew    = "app_error_new"
+)
 
 // HeartbeatResources are the values the watcher judges rules on.
 type HeartbeatResources struct {
@@ -170,6 +237,7 @@ func HeartbeatFrom(s Snapshot) Heartbeat {
 		Services: s.Services,
 		Apps:     make([]HeartbeatApp, 0, len(s.Apps)),
 	}
+	hb.Traffic = s.HeartbeatTraffic
 	if hb.Services == nil {
 		hb.Services = []Service{}
 	}

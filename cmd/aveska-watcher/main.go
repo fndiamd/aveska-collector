@@ -249,6 +249,7 @@ func serve(ctx context.Context, s settings, log *slog.Logger, ready func(addr st
 	deps := api.Deps{
 		Store:       st,
 		OnHeartbeat: eng.OnHeartbeat,
+		OnEvent:     eng.OnEvent,
 		OnConfig:    sched.Wake,
 		Health:      health.Err,
 		Timezone:    s.Timezone,

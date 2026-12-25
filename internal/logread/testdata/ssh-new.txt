@@ -1,0 +1,6 @@
+sshd|900|Server listening on :: port 22.
+sshd-session|3001|Invalid user oracle from 2001:db8::7 port 51000
+sshd-session|3001|Connection closed by invalid user oracle 2001:db8::7 port 51000 [preauth]
+sshd-session|3002|Failed publickey for git from 2001:db8::7 port 51002 ssh2: RSA SHA256:x
+sshd-session|3003|Accepted password for root from ::ffff:198.51.100.20 port 22022 ssh2
+sshd-session|3003|Received disconnect from 198.51.100.20 port 22022:11: disconnected by user

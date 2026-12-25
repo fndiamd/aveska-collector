@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/fndiamd/aveska-collector/internal/buildinfo"
@@ -31,6 +32,8 @@ type Deps struct {
 	Store *watchdb.Store
 	// OnHeartbeat runs after each stored heartbeat.
 	OnHeartbeat func(ctx context.Context, serverID string, hb *contract.Heartbeat, applied bool) error
+	// OnEvent runs once for each event id of a server.
+	OnEvent func(ctx context.Context, serverID string, ev contract.Event) error
 	// OnConfig runs after the phone saved a configuration.
 	OnConfig func()
 	// Health reports why the watcher is not working, nil when it is.
@@ -190,23 +193,52 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// events accepts the batch so collectors can already send it. The rules
-// that use events (logins, new errors) arrive with the log readers.
+// MaxEvents bounds one POST /v1/events.
+const MaxEvents = 100
+
+var eventID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// events stores the ids of a batch and judges each event seen for the first
+// time. Unknown types are accepted and ignored, so a newer collector still
+// gets through.
 func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.vpsServer(w, r); !ok {
+	id, ok := h.vpsServer(w, r)
+	if !ok {
 		return
 	}
 	raw, ok := readBody(w, r)
 	if !ok {
 		return
 	}
-	var batch struct {
-		V      int               `json:"v"`
-		Events []json.RawMessage `json:"events"`
-	}
+	var batch contract.Events
 	if err := json.Unmarshal(raw, &batch); err != nil || batch.V != buildinfo.ContractVersion {
 		writeError(w, http.StatusBadRequest, CodeInvalidArgument, "Event tidak sesuai kontrak v1")
 		return
+	}
+	if len(batch.Events) > MaxEvents {
+		writeError(w, http.StatusBadRequest, CodeInvalidArgument, "Maksimal 100 event per permintaan")
+		return
+	}
+	for _, ev := range batch.Events {
+		if !eventID.MatchString(ev.ID) || ev.Type == "" || len(ev.Type) > 40 || ev.At <= 0 || ev.Data == nil {
+			writeError(w, http.StatusBadRequest, CodeInvalidArgument, "Event tidak sesuai kontrak v1")
+			return
+		}
+	}
+	now := h.Now().Unix()
+	for _, ev := range batch.Events {
+		fresh, err := h.Store.MarkEvent(r.Context(), id, ev.ID, now)
+		if err != nil {
+			h.Log.Error("store event", "server", id, "err", err)
+			writeError(w, http.StatusServiceUnavailable, CodeUnavailable, "Watcher sedang bermasalah")
+			return
+		}
+		if !fresh || h.OnEvent == nil {
+			continue
+		}
+		if err := h.OnEvent(r.Context(), id, ev); err != nil {
+			h.Log.Error("judge event", "server", id, "type", ev.Type, "err", err)
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -40,7 +40,7 @@ type Store struct {
 	db *sql.DB
 }
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 var migrations = []string{
 	`CREATE TABLE servers (
@@ -155,6 +155,15 @@ var migrations = []string{
 	);
 	CREATE INDEX push_deliveries_message ON push_deliveries (message_id);
 	CREATE INDEX push_deliveries_due ON push_deliveries (next_at) WHERE sent_at IS NULL AND failed_at IS NULL;`,
+
+	// Tahap 9: events from the log readers, kept to drop repeats.
+	`CREATE TABLE events_seen (
+		server_id TEXT NOT NULL REFERENCES servers (id) ON DELETE CASCADE,
+		id TEXT NOT NULL,
+		received_at INTEGER NOT NULL,
+		PRIMARY KEY (server_id, id)
+	) WITHOUT ROWID;
+	CREATE INDEX events_seen_received ON events_seen (received_at);`,
 }
 
 // Open opens or creates the database (mode 0600, WAL) and migrates it.
@@ -778,7 +787,24 @@ func (s *Store) Prune(ctx context.Context, now time.Time) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM pair_code WHERE expires_at <= ?`, now.Unix()); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM events_seen WHERE received_at < ?`, now.Add(-EventRetention).Unix()); err != nil {
+			return err
+		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM outbox WHERE COALESCE(sent_at, failed_at) < ?`, now.Add(-MessageRetention).Unix())
 		return err
 	})
+}
+
+// EventRetention is how long event ids are remembered. Collectors drop
+// events after a day, so a repeat is never older than that.
+const EventRetention = 7 * 24 * time.Hour
+
+// MarkEvent records an event id of a server and reports whether it is new.
+func (s *Store) MarkEvent(ctx context.Context, serverID, id string, now int64) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO events_seen (server_id, id, received_at) VALUES (?, ?, ?)`, serverID, id, now)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }

@@ -214,7 +214,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 		}
 	}
 	if !inGrace {
-		errs = append(errs, v.releaseHeld(), v.remind(servers))
+		errs = append(errs, v.releaseHeld(), v.closeReleased(), v.remind(servers))
 	}
 	if now.Sub(e.lastPruned) >= PruneEvery {
 		if err := e.st.Prune(ctx, now); err != nil {
@@ -373,7 +373,7 @@ func pct(v float64) string {
 	return strings.TrimSuffix(s, ".0") + "%"
 }
 
-var labels = map[string]string{SeverityCritical: "KRITIS", SeverityWarning: "PERINGATAN", watchdb.StatusResolved: "PULIH"}
+var labels = map[string]string{SeverityCritical: "KRITIS", SeverityHigh: "PENTING", SeverityWarning: "PERINGATAN", watchdb.StatusResolved: "PULIH"}
 
 func message(severity, title, body string) string {
 	if body == "" {

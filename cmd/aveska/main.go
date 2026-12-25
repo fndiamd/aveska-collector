@@ -18,7 +18,11 @@ import (
 	"github.com/fndiamd/aveska-collector/internal/collector"
 	"github.com/fndiamd/aveska-collector/internal/config"
 	"github.com/fndiamd/aveska-collector/internal/contract"
+	"github.com/fndiamd/aveska-collector/internal/events"
 	"github.com/fndiamd/aveska-collector/internal/heartbeat"
+	"github.com/fndiamd/aveska-collector/internal/install"
+	"github.com/fndiamd/aveska-collector/internal/journal"
+	"github.com/fndiamd/aveska-collector/internal/logread"
 	"github.com/fndiamd/aveska-collector/internal/query"
 	"github.com/fndiamd/aveska-collector/internal/store"
 )
@@ -99,7 +103,13 @@ func serve(args []string, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	hb := heartbeat.New(cfg.Watchers, nil, log)
+	var sender collector.EventSender
+	if len(cfg.Watchers) > 0 {
+		sender = events.New(cfg.Watchers, nil, log)
+	}
 	srv := collector.NewServer(collector.Config{
+		Readers:  readers(cfg),
+		Events:   sender,
 		Interval: *interval,
 		Open: func(ctx context.Context) (collector.Saver, error) {
 			return store.Open(ctx, *dbPath)
@@ -124,6 +134,14 @@ func serve(args []string, stderr io.Writer) int {
 	}
 	log.Info("collector stopped")
 	return 0
+}
+
+// readers returns the log sources of the configuration.
+func readers(cfg config.Config) []logread.Reader {
+	j := journal.Journalctl{}
+	return []logread.Reader{
+		&logread.SSH{Journal: j, SelfUser: install.User},
+	}
 }
 
 // runQuery answers one command. Over SSH the forced command is
