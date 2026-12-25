@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Integration test: updating keeps data and configuration.
 #
-# Collector: installs the release named by OLD (default v0.2.0, checked
+# Collector: installs the release named by OLD (default v0.3.0, checked
 # against its SHA256SUMS), lets it collect, then updates to this build the
 # way docs/11-panduan-collector.md says: run install again with the new
 # binary. Keys, services, history, and the database must survive, including
@@ -18,7 +18,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 NAME=aveska-upgrade
 PORT=${PORT:-2223}
-OLD=${OLD:-v0.2.0}
+OLD=${OLD:-v0.3.0}
 REPO=https://github.com/fndiamd/aveska-collector
 WORK=$(mktemp -d)
 BIN=/usr/local/bin/aveska
