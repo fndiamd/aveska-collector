@@ -31,7 +31,7 @@ Tanpa watcher, aplikasi tetap menampilkan resource. Alert hanya dinilai saat apl
 | Setiap orang punya watcher sendiri | Sesuai pemakaian pribadi, tanpa sistem akun atau peran |
 | Ambang batas dinilai di watcher | Dua orang bisa memakai batas berbeda untuk VPS yang sama |
 | Collector mendukung banyak watcher | Kamu dan rekan bisa memantau VPS yang sama |
-| Telegram dulu, FCM kemudian | Alert bisa diuji sebelum aplikasi selesai |
+| Telegram dulu, FCM kemudian | Alert bisa diuji sebelum aplikasi selesai; Telegram tetap ada sebagai cadangan push |
 | Android dulu | Tidak butuh akun Apple Developer; kode tetap dijaga agar siap iOS |
 | Satu repo publik untuk semuanya | Binary mudah diunduh tanpa token; rahasia tetap di luar repo |
 | Dua binary terpisah | VPS client tidak memuat kode watcher |

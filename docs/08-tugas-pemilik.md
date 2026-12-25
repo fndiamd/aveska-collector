@@ -14,7 +14,7 @@ Bisa disiapkan kapan saja sebelum uji akhir.
 | P4 | Bot Telegram dari @BotFather dan chat ID tujuan | Alert, Tahap 3 |
 | P5 | HP Android yang bisa memasang APK dari luar Play Store | Aplikasi, Tahap 6 dan seterusnya |
 | P6 | Akun Tailscale, dipasang di VPS percobaan, laptop, dan HP (opsional) | Kriteria Tailscale Tahap 6 |
-| P7 | Proyek Firebase; langkahnya disiapkan di Tahap 8 | Push, Tahap 8 |
+| P7 | Proyek Firebase, aplikasi Android `id.aveska.app`, dan service account watcher; langkah 1-6 di `09-panduan-firebase.md` | Push, Tahap 8 |
 | P8 | Akun Healthchecks.io gratis (opsional, bisa diganti layanan serupa) | Mengawasi watcher, Tahap 4 |
 
 ## Uji yang tertunda
@@ -31,12 +31,16 @@ Bisa disiapkan kapan saja sebelum uji akhir.
 | 7 | Di HP kedua (atau HP yang sama setelah instal ulang), pilih "Collector sudah ada" untuk P1, jalankan `sudo aveska key add "..."` | Tangkapan layar data VPS di HP kedua dan output `aveska key list` |
 | 7 | Ganti key di Setelan: daftarkan key baru di setiap VPS, tes, pakai, lalu jalankan `sudo aveska key remove ...` | Konfirmasi data tetap tampil sepanjang proses |
 | 7 | Nyalakan Kunci biometrik, tutup aplikasi lebih dari 30 detik, buka lagi | Konfirmasi aplikasi meminta sidik jari atau kunci layar |
+| 8 | Bangun APK dengan `--dart-define-from-file=firebase.local.json` (P7), hubungkan HP ke watcher P2 dengan kode `pair`, nyalakan Notifikasi HP, ketuk Kirim notifikasi uji | Konfirmasi notifikasi `[TES]` masuk dan output `sudo aveska-watcher doctor` (baris push) |
+| 8 | Langkah 8 di `09-panduan-firebase.md`: tutup aplikasi, matikan collector P1, ketuk notifikasi `[KRITIS]` | Konfirmasi detail VPS yang benar terbuka dengan kondisi terakhir, lalu `[PULIH]` mengganti notifikasi |
+| 8 | Matikan VPS percobaan P1 dari panel provider (atau `sudo poweroff`), tunggu 4 menit, buka aplikasi, lalu nyalakan lagi dari panel | Tangkapan layar kartu dan detail VPS dengan kondisi terakhir dari watcher dan umurnya |
+| 8 | Di HP kedua atau setelah instal ulang: buat key baru, Pasang watcher dengan kode baru, pilih Pakai konfigurasi watcher, lalu jalankan `sudo aveska key add` yang ditampilkan dan setujui sidik jari host | Tangkapan layar daftar VPS dan app yang pulih |
+| 8 | Hapus watcher dari aplikasi (Setelan → Watcher → Putuskan) | Konfirmasi data VPS tetap tampil lewat SSH |
 
 ## Tahap berikutnya
 
 Diisi saat tahapnya selesai. Yang sudah diketahui dari `06-tahapan.md`:
 
-- Tahap 8: langkah Firebase (P7); push masuk saat aplikasi ditutup.
 - Tahap 10: berjalan seminggu di VPS sendiri; rekan memasang dari panduan; keystore APK dicadangkan di tempat aman; baru setelah itu server client, dengan izin.
 
 ## Opsional, dengan hati-hati

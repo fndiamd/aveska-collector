@@ -79,7 +79,7 @@ curl https://watcher.example.com/healthz
 
 ## 6. Daftarkan VPS yang dipantau
 
-Setelah aplikasi terhubung ke watcher (Tahap 8), token VPS dibuat dari aplikasi. Sampai itu, atau tanpa aplikasi, buat di VPS watcher untuk satu VPS. `id` dipakai watcher; `--name` muncul di pesan alert.
+Kalau aplikasi sudah terhubung ke watcher (langkah 7), token VPS dibuat dari aplikasi: buka detail VPS, pilih **Hubungkan ke watcher**, lalu salin perintah yang muncul. Tanpa aplikasi, buat di VPS watcher untuk satu VPS. `id` dipakai watcher; `--name` muncul di pesan alert.
 
 ```
 sudo aveska-watcher server token db-prod-1 --name db-prod-1
@@ -108,9 +108,9 @@ Kalau rekan juga memantau VPS ini dengan watcher miliknya, admin VPS menjalankan
 sudo aveska-watcher pair
 ```
 
-Perintah ini menampilkan kode 6 angka yang berlaku 10 menit dan sekali pakai. Masukkan alamat watcher dan kode itu di aplikasi. Setelah 5 kode salah, buat kode baru. Lihat HP yang terhubung dengan `sudo aveska-watcher devices`, dan cabut HP yang hilang dengan `sudo aveska-watcher revoke d1`; tokennya langsung ditolak.
+Perintah ini menampilkan kode 6 angka yang berlaku 10 menit dan sekali pakai. Di aplikasi, buka **Setelan → Pasang watcher**, isi alamat watcher dan kode itu. Setelah 5 kode salah, buat kode baru. Lihat HP yang terhubung dengan `sudo aveska-watcher devices`, dan cabut HP yang hilang dengan `sudo aveska-watcher revoke d1`; tokennya langsung ditolak.
 
-Layar pairing di aplikasi menyusul di Tahap 8. API-nya sudah tersedia sejak Tahap 4.
+Setelah terhubung, aplikasi menyimpan konfigurasi ke watcher. Kalau watcher sudah punya konfigurasi dari HP lain atau dari HP lama, aplikasi menawarkan untuk memakainya. Push ke HP butuh langkah Firebase di `09-panduan-firebase.md`; tanpa itu alert tetap masuk Telegram.
 
 ## 8. Uji alert
 
@@ -175,6 +175,7 @@ Hapus juga blok subdomain dari Caddyfile lalu `sudo systemctl reload caddy`.
 | `aveska doctor` menulis `HTTP 401` | Token salah atau sudah diganti. Buat token baru dan ulangi `aveska watcher add`. |
 | `aveska doctor` menulis `connection refused` atau `timeout` | DNS, port 443, Caddy, dan `aveska-watcher doctor`. |
 | `server list` tidak menampilkan heartbeat | `journalctl -u aveska -n 50` di VPS yang dipantau. |
-| Tidak ada pesan Telegram | `sudo aveska-watcher doctor` dan `sudo aveska-watcher test-telegram`. |
+| Tidak ada pesan Telegram | `sudo aveska-watcher doctor` dan `sudo aveska-watcher test-telegram`. Kalau Telegram dijadikan cadangan di aplikasi, pesan hanya masuk saat push tidak sampai. |
+| Push tidak masuk | Baris push di `sudo aveska-watcher doctor`, lalu **Kirim notifikasi uji** di aplikasi. Lihat `09-panduan-firebase.md`. |
 | `/healthz` menjawab 503 | Lihat alasannya di jawaban dan `journalctl -u aveska-watcher -n 50`. |
 | `doctor` menulis watcher tidak bisa membuka koneksi ke `NET_CHECK` | Firewall keluar memblokir alamat itu. Isi `NET_CHECK` dengan alamat lain yang bisa dijangkau, atau `off`. |

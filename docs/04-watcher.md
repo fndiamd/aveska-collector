@@ -32,7 +32,7 @@ Semua perintah tersedia sejak Tahap 4. `serve` membaca pengaturan dari environme
 | API | Heartbeat, event, konfigurasi, dan alert |
 | Checker | Cek URL tiap 60 detik dengan jeda acak dan batas paralel |
 | Rules | Menilai aturan dan siklus alert di `02-kontrak-data.md` |
-| Notifier | Telegram dan FCM, dengan kirim ulang |
+| Notifier | Telegram dan FCM, masing-masing dengan antrean dan kirim ulang |
 | SQLite | Konfigurasi, status, riwayat cek, dan alert |
 
 Checker mencatat status HTTP, waktu respons, jenis error (`dns`, `tls`, `timeout`, `connect`, `http`), dan masa berlaku sertifikat. Timeout 10 detik, maksimal 3 redirect, isi respons dibatasi 64 KB. Setelah 3 redirect, jawaban terakhir dinilai apa adanya. Status sukses 200-399. Kirim header `Cache-Control: no-cache` supaya CDN tidak menutupi masalah.
@@ -70,9 +70,10 @@ Langkah lengkap ada di `07-panduan-watcher.md`. Unit systemd dan contoh file env
    HEALTHCHECK_URL=
    NET_CHECK=
    FCM_PROJECT_ID=
+   FCM_CREDENTIALS=
    ```
 
-   `PUBLIC_URL` diisi `install`. `TIMEZONE` dipakai sampai aplikasi menyimpan konfigurasi. `HEALTHCHECK_URL` dan `NET_CHECK` dijelaskan di bagian pengawasan watcher dan `02-kontrak-data.md`. `DB` mengganti lokasi database (bawaan `/var/lib/aveska-watcher/watcher.db`). `TELEGRAM_API_URL` hanya untuk tes integrasi.
+   `PUBLIC_URL` diisi `install`. `TIMEZONE` dipakai sampai aplikasi menyimpan konfigurasi. `HEALTHCHECK_URL` dan `NET_CHECK` dijelaskan di bagian pengawasan watcher dan `02-kontrak-data.md`. `FCM_PROJECT_ID` dan `FCM_CREDENTIALS` dijelaskan di bagian push. `DB` mengganti lokasi database (bawaan `/var/lib/aveska-watcher/watcher.db`). `TELEGRAM_API_URL` dan `FCM_API_URL` hanya untuk tes.
 
 6. Jalankan `sudo systemctl restart aveska-watcher`, lalu `aveska-watcher doctor`.
 7. Jalankan `sudo aveska-watcher pair` dan masukkan kodenya di aplikasi.
@@ -89,15 +90,17 @@ Tailscale juga bisa dipakai tanpa domain publik, tetapi semua VPS dan HP harus b
 
 ## Push lewat FCM
 
-Aplikasi terikat ke satu proyek Firebase, yaitu proyek pembuat APK. Watcher mengirim lewat FCM HTTP v1 langsung ke token HP, tanpa topic.
+Aplikasi terikat ke satu proyek Firebase, yaitu proyek pembuat APK. Watcher mengirim lewat FCM HTTP v1 langsung ke token HP, tanpa topic dan tanpa SDK: watcher menandatangani JWT dengan kunci service account, menukarnya dengan token OAuth (scope `firebase.messaging`), lalu menyimpan token itu sampai 5 menit sebelum habis. Langkah lengkapnya ada di `09-panduan-firebase.md`.
 
-- **Watcher kamu**: buat service account khusus di proyek itu dengan role Firebase Cloud Messaging API Admin. Simpan kredensialnya di `/etc/aveska-watcher/`, jangan di repo.
+- `FCM_PROJECT_ID`: ID proyek Firebase pembuat APK. Kosong berarti push mati.
+- `FCM_CREDENTIALS`: file kunci service account (bawaan `/etc/aveska-watcher/fcm.json`), milik `root:aveska-watcher` dengan izin 640 supaya service bisa membacanya. File ini tidak ikut `backup` dan tidak boleh masuk repo.
+- **Watcher kamu**: buat service account khusus di proyek itu dengan role Firebase Cloud Messaging API Admin.
 - **Watcher rekan**: rekan membuat service account di proyek Google Cloud miliknya. Kamu memberi role yang sama ke **alamat email** service account itu di proyek Firebase-mu, jadi tidak ada file key yang dibagikan. `FCM_PROJECT_ID` tetap ID proyekmu.
 - Rekan juga bisa memakai Telegram saja atau membangun APK dengan proyek Firebase sendiri.
 
 Role itu mengizinkan pengiriman ke aplikasi, jadi berikan hanya ke orang yang dipercaya dan cabut saat tidak dipakai.
 
-Hapus token HP kalau FCM menyatakannya tidak terdaftar. Kalau FCM gagal terus, kirim lewat Telegram.
+Setiap pesan alert diantrekan untuk setiap HP yang sudah mengirim token lewat `PUT /v1/device/push`. Token yang dinyatakan `UNREGISTERED` oleh FCM dihapus. Telegram tetap jalan bersama push, atau hanya sebagai cadangan kalau `notify.telegram` dimatikan di aplikasi: pesan masuk Telegram kalau push tidak diterima FCM dalam 2 menit. Kalau file kredensial tidak terbaca saat `serve` mulai, push mati, Telegram tetap jalan, dan `doctor` menyebut penyebabnya.
 
 ## Siapa yang mengawasi watcher?
 
@@ -120,3 +123,5 @@ Hapus token HP kalau FCM menyatakannya tidak terdaftar. Kalau FCM gagal terus, k
 - `PUT /v1/config` dengan revisi lama menghasilkan `409`.
 - App mati setelah 3 cek gagal berturut-turut, bukan 1.
 - Endpoint HP menolak token VPS, dan endpoint VPS menolak token HP.
+- Push ke beberapa HP tetap berurutan per HP saat FCM gagal sementara; token `UNREGISTERED` dihapus.
+- Telegram cadangan hanya dikirim kalau push tidak sampai, dan tidak ada pesan gagal kalau Telegram sengaja tidak diatur.
