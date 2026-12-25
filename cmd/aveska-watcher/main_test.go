@@ -140,7 +140,8 @@ func TestServeEndToEnd(t *testing.T) {
 		t.Fatalf("heartbeat not delivered: %+v", st)
 	}
 	code, out, _ = cli(t, env, "server", "list")
-	if !strings.Contains(out, "heartbeat 0s lalu, RAM 71.4%, disk 91.0%, collector 0.1.0") {
+	// The age may cross a second boundary between send and list.
+	if !regexp.MustCompile(`heartbeat [01]s lalu, RAM 71\.4%, disk 91\.0%, collector 0\.1\.0`).MatchString(out) {
 		t.Fatalf("list after heartbeat: %s", out)
 	}
 
