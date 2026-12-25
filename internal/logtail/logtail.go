@@ -18,6 +18,11 @@ import (
 	"syscall"
 )
 
+// ErrSymlink is returned for a log path that is a symbolic link. Log folders
+// are often writable by the web server user, who could otherwise point the
+// collector at any file its log groups can read.
+var ErrSymlink = errors.New("file log berupa symlink; arahkan ke file aslinya")
+
 // DefaultMaxBytes bounds one Read, so a burst of log lines costs a few
 // milliseconds per sample instead of a CPU spike.
 const DefaultMaxBytes = 4 << 20
@@ -100,7 +105,10 @@ func (t *Tailer) Read(line func([]byte)) (bool, error) {
 	path, err := t.Resolve()
 	if err == nil {
 		var fi os.FileInfo
-		if fi, err = os.Stat(path); err == nil {
+		if fi, err = os.Lstat(path); err == nil {
+			if fi.Mode()&os.ModeSymlink != 0 {
+				return false, ErrSymlink
+			}
 			return t.read(path, inode(fi), budget, line)
 		}
 	}
@@ -134,7 +142,11 @@ func (t *Tailer) read(path string, ino uint64, budget int64, line func([]byte)) 
 		t.known = true
 	}
 	if t.f == nil {
-		f, err := os.Open(path)
+		// O_NOFOLLOW closes the gap between Lstat and open.
+		f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+		if errors.Is(err, syscall.ELOOP) {
+			return false, ErrSymlink
+		}
 		if err != nil {
 			return false, err
 		}
