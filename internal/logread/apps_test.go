@@ -77,7 +77,9 @@ func TestAppsLaravel(t *testing.T) {
 	write(t, filepath.Join(logs, "laravel.log"), laravelErr(4, "Sync failed for order 14"))
 	next := filepath.Join(logs, "laravel-2026-12-26.log")
 	write(t, next, laravelErr(5, "Disk quota exceeded"))
-	os.Chtimes(next, now.Add(time.Hour), now.Add(time.Hour))
+	// Newest by the real clock, which the resolver compares.
+	later := time.Now().Add(time.Hour)
+	os.Chtimes(next, later, later)
 	evs, snap = read(t, r, st, now.Add(2*time.Minute))
 	if len(evs) != 1 || *appByName(t, snap, "portal").Errors24h != 4 {
 		t.Errorf("after switch: events %+v app %+v", evs, appByName(t, snap, "portal"))
