@@ -40,7 +40,7 @@ type Store struct {
 	db *sql.DB
 }
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 var migrations = []string{
 	`CREATE TABLE servers (
@@ -139,6 +139,22 @@ var migrations = []string{
 		error TEXT
 	);
 	CREATE INDEX checks_app_t ON checks (app_id, t);`,
+
+	// Tahap 8: push to phones through FCM, Telegram as the other channel.
+	`ALTER TABLE outbox ADD COLUMN level TEXT NOT NULL DEFAULT '';
+	ALTER TABLE outbox ADD COLUMN telegram TEXT NOT NULL DEFAULT 'send';
+	CREATE TABLE push_deliveries (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		message_id INTEGER NOT NULL REFERENCES outbox (id) ON DELETE CASCADE,
+		device_id INTEGER NOT NULL,
+		attempts INTEGER NOT NULL DEFAULT 0,
+		next_at INTEGER NOT NULL,
+		sent_at INTEGER,
+		failed_at INTEGER,
+		last_error TEXT
+	);
+	CREATE INDEX push_deliveries_message ON push_deliveries (message_id);
+	CREATE INDEX push_deliveries_due ON push_deliveries (next_at) WHERE sent_at IS NULL AND failed_at IS NULL;`,
 }
 
 // Open opens or creates the database (mode 0600, WAL) and migrates it.
@@ -556,7 +572,24 @@ type Change struct {
 	Delete  bool
 	Message string
 	Now     int64
+	// Level is what the message says: a severity, "resolved", or "summary".
+	Level string
+	// Push queues the message for every phone with a push token.
+	Push bool
+	// Telegram is TelegramSend, TelegramFallback, or TelegramNone. Empty
+	// means TelegramSend.
+	Telegram string
 }
+
+// How a queued message uses Telegram.
+const (
+	// TelegramSend always sends it.
+	TelegramSend = "send"
+	// TelegramFallback sends it only when no phone got it by push.
+	TelegramFallback = "fallback"
+	// TelegramNone never sends it; the row exists for push only.
+	TelegramNone = "none"
+)
 
 // Apply writes an alert change. A new alert (ID 0) is inserted and its id
 // is returned.
@@ -591,10 +624,43 @@ func (s *Store) Apply(ctx context.Context, c Change) (int64, error) {
 		if c.Message == "" {
 			return nil
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO outbox (alert_id, text, created_at, next_at) VALUES (?, ?, ?, ?)`, id, c.Message, c.Now, c.Now)
-		return err
+		return enqueue(ctx, tx, &id, c.Message, c.Level, c.Telegram, c.Now, c.Push, nil)
 	})
 	return id, err
+}
+
+// enqueue inserts a message and its push deliveries: one per phone with a
+// push token when allDevices, otherwise one per id in devices.
+func enqueue(ctx context.Context, tx *sql.Tx, alertID *int64, text, level, telegram string, now int64, allDevices bool, devices []int64) error {
+	if telegram == "" {
+		telegram = TelegramSend
+	}
+	var sentAt *int64
+	if telegram == TelegramNone {
+		sentAt = &now // nothing to send to Telegram; pruned like a sent row
+	}
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO outbox (alert_id, text, level, telegram, created_at, next_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		alertID, text, level, telegram, now, now, sentAt)
+	if err != nil {
+		return err
+	}
+	msgID, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	if allDevices {
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO push_deliveries (message_id, device_id, next_at) SELECT ?, id, ? FROM devices WHERE push_token IS NOT NULL ORDER BY id`,
+			msgID, now)
+		return err
+	}
+	for _, d := range devices {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO push_deliveries (message_id, device_id, next_at) VALUES (?, ?, ?)`, msgID, d, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Message is a queued notification.
@@ -604,12 +670,27 @@ type Message struct {
 	Text      string
 	CreatedAt int64
 	Attempts  int
+	// Telegram is TelegramSend or TelegramFallback.
+	Telegram string
 }
 
-// Enqueue queues a message that belongs to no alert, such as a test.
+// Enqueue queues a Telegram message that belongs to no alert.
 func (s *Store) Enqueue(ctx context.Context, text string, now int64) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO outbox (text, created_at, next_at) VALUES (?, ?, ?)`, text, now, now)
-	return err
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		return enqueue(ctx, tx, nil, text, "", TelegramSend, now, false, nil)
+	})
+}
+
+// EnqueueTest queues a test notification for Telegram when telegram is
+// set and for push to the given phones.
+func (s *Store) EnqueueTest(ctx context.Context, text string, now int64, telegram bool, devices []int64) error {
+	mode := TelegramNone
+	if telegram {
+		mode = TelegramSend
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		return enqueue(ctx, tx, nil, text, LevelTest, mode, now, false, devices)
+	})
 }
 
 // NextMessage returns the oldest unsent message, due or not, so messages
@@ -618,9 +699,9 @@ func (s *Store) NextMessage(ctx context.Context) (Message, int64, error) {
 	var m Message
 	var next int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, alert_id, text, created_at, attempts, next_at FROM outbox
+		`SELECT id, alert_id, text, created_at, attempts, next_at, telegram FROM outbox
 		 WHERE sent_at IS NULL AND failed_at IS NULL ORDER BY id LIMIT 1`).
-		Scan(&m.ID, &m.AlertID, &m.Text, &m.CreatedAt, &m.Attempts, &next)
+		Scan(&m.ID, &m.AlertID, &m.Text, &m.CreatedAt, &m.Attempts, &next, &m.Telegram)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Message{}, 0, ErrNotFound
 	}
@@ -629,7 +710,7 @@ func (s *Store) NextMessage(ctx context.Context) (Message, int64, error) {
 
 // Messages returns every queued message, sent or not, oldest first.
 func (s *Store) Messages(ctx context.Context) ([]Message, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, alert_id, text, created_at, attempts FROM outbox ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, alert_id, text, created_at, attempts, telegram FROM outbox ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -637,7 +718,7 @@ func (s *Store) Messages(ctx context.Context) ([]Message, error) {
 	var out []Message
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.AlertID, &m.Text, &m.CreatedAt, &m.Attempts); err != nil {
+		if err := rows.Scan(&m.ID, &m.AlertID, &m.Text, &m.CreatedAt, &m.Attempts, &m.Telegram); err != nil {
 			return nil, err
 		}
 		out = append(out, m)

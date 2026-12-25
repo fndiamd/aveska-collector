@@ -395,3 +395,30 @@ func TestCheckOfUnknownAppIsDropped(t *testing.T) {
 		t.Errorf("state stored for an unknown app: %+v", st)
 	}
 }
+
+func TestTelegramModeFollowsConfigAndPush(t *testing.T) {
+	for _, tc := range []struct {
+		push, telegram, noTelegram bool
+		want                       string
+	}{
+		{false, false, false, watchdb.TelegramSend}, // no push: Telegram is the only channel
+		{true, true, false, watchdb.TelegramSend},
+		{true, false, false, watchdb.TelegramFallback},
+		{true, true, true, watchdb.TelegramNone}, // push only
+		{false, true, true, watchdb.TelegramSend},
+	} {
+		h := newHarness(t, 0)
+		h.eng.push, h.eng.noTelegram = tc.push, tc.noTelegram
+		h.withConfig(func(c *wconfig.Config) { c.Notify = &wconfig.Notify{Telegram: new(tc.telegram)} })
+		h.beat(10, 10)
+		h.clock.advance(4 * time.Minute)
+		h.tick()
+		msgs, err := h.st.Messages(h.ctx)
+		if err != nil || len(msgs) != 1 {
+			t.Fatalf("messages = %+v, %v", msgs, err)
+		}
+		if msgs[0].Telegram != tc.want {
+			t.Errorf("push=%v telegram=%v: mode %q, want %q", tc.push, tc.telegram, msgs[0].Telegram, tc.want)
+		}
+	}
+}

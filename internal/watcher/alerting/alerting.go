@@ -74,6 +74,10 @@ type Engine struct {
 	log       *slog.Logger
 	// wake is called after a message is queued. It must not block.
 	wake func()
+	// push queues every message for the phones too.
+	push bool
+	// noTelegram is set when only push can deliver.
+	noTelegram bool
 
 	mu         sync.Mutex
 	lastPruned time.Time
@@ -87,6 +91,11 @@ type Config struct {
 	Timezone string
 	Log      *slog.Logger
 	Wake     func()
+	// Push is true when FCM is set up, so messages also go to phones.
+	Push bool
+	// NoTelegram is true when Telegram is not set up. With Push, messages
+	// then skip Telegram instead of failing there.
+	NoTelegram bool
 }
 
 // New returns an engine. The startup grace starts now.
@@ -100,7 +109,7 @@ func New(c Config) *Engine {
 	if c.Wake == nil {
 		c.Wake = func() {}
 	}
-	return &Engine{st: c.Store, now: c.Now, startedAt: c.Now(), timezone: c.Timezone, log: c.Log, wake: c.Wake}
+	return &Engine{st: c.Store, now: c.Now, startedAt: c.Now(), timezone: c.Timezone, log: c.Log, wake: c.Wake, push: c.Push, noTelegram: c.NoTelegram}
 }
 
 // eval is one evaluation: the configuration and the time it runs with.
@@ -218,6 +227,17 @@ func (e *Engine) Tick(ctx context.Context) error {
 }
 
 func (v eval) apply(c watchdb.Change) error {
+	if c.Message != "" {
+		c.Push = v.push
+		switch {
+		case v.push && v.noTelegram:
+			c.Telegram = watchdb.TelegramNone
+		case v.push && !v.cfg.TelegramAlways():
+			c.Telegram = watchdb.TelegramFallback
+		default:
+			c.Telegram = watchdb.TelegramSend
+		}
+	}
 	if _, err := v.st.Apply(v.ctx, c); err != nil {
 		return err
 	}
@@ -304,7 +324,7 @@ func (v eval) fire(a watchdb.Alert) error {
 		return v.apply(watchdb.Change{Alert: a})
 	}
 	a.NotifiedAt = ptr(v.now.Unix())
-	return v.apply(watchdb.Change{Alert: a, Message: message(a.Severity, a.Title, a.Body), Now: v.now.Unix()})
+	return v.apply(watchdb.Change{Alert: a, Message: message(a.Severity, a.Title, a.Body), Level: a.Severity, Now: v.now.Unix()})
 }
 
 // resolve closes a. A recovery message goes out only for an alert that was
@@ -315,6 +335,7 @@ func (v eval) resolve(a watchdb.Alert, text string) error {
 	c := watchdb.Change{Alert: a}
 	if a.NotifiedAt != nil && !v.quiet(a) {
 		c.Message = message(watchdb.StatusResolved, text, "")
+		c.Level = watchdb.LevelResolved
 		c.Now = v.now.Unix()
 	}
 	return v.apply(c)
@@ -629,7 +650,9 @@ func (v eval) releaseHeld() error {
 		return nil
 	}
 	text := message(due[0].Severity, due[0].Title, due[0].Body)
+	level := due[0].Severity
 	if len(due) > 1 {
+		level = watchdb.LevelSummary
 		lines := []string{fmt.Sprintf("[RINGKASAN] %d alert masih aktif:", len(due))}
 		for _, a := range due {
 			lines = append(lines, fmt.Sprintf("- [%s] %s", labels[a.Severity], a.Title))
@@ -640,7 +663,7 @@ func (v eval) releaseHeld() error {
 		a.NotifiedAt = ptr(v.now.Unix())
 		c := watchdb.Change{Alert: a}
 		if i == 0 {
-			c.Message, c.Now = text, v.now.Unix()
+			c.Message, c.Level, c.Now = text, level, v.now.Unix()
 		}
 		if err := v.apply(c); err != nil {
 			return err
@@ -691,7 +714,7 @@ func (v eval) remind(servers []watchdb.ServerState) error {
 			}
 		}
 		a.NotifiedAt = ptr(now.Unix())
-		if err := v.apply(watchdb.Change{Alert: a, Message: message(a.Severity, text, ""), Now: now.Unix()}); err != nil {
+		if err := v.apply(watchdb.Change{Alert: a, Message: message(a.Severity, text, ""), Level: a.Severity, Now: now.Unix()}); err != nil {
 			return err
 		}
 	}

@@ -1,5 +1,5 @@
-// Package notify delivers queued alert messages. Telegram is the only
-// channel in this stage; FCM joins in a later one.
+// Package notify delivers queued alert messages to Telegram and, through
+// FCM, to the paired phones. Each channel keeps its own retries.
 package notify
 
 import (

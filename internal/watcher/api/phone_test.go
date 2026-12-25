@@ -21,14 +21,15 @@ import (
 )
 
 type phoneEnv struct {
-	t      *testing.T
-	srv    *httptest.Server
-	st     *watchdb.Store
-	now    time.Time
-	mu     sync.Mutex
-	queued []string
-	woke   int
-	health error
+	t         *testing.T
+	srv       *httptest.Server
+	st        *watchdb.Store
+	now       time.Time
+	mu        sync.Mutex
+	queued    []string
+	woke      int
+	health    error
+	noChannel bool
 }
 
 func newPhoneEnv(t *testing.T) *phoneEnv {
@@ -43,9 +44,12 @@ func newPhoneEnv(t *testing.T) *phoneEnv {
 		Store:    st,
 		OnConfig: func() { e.mu.Lock(); e.woke++; e.mu.Unlock() },
 		Health:   func() error { e.mu.Lock(); defer e.mu.Unlock(); return e.health },
-		Notify: func(_ context.Context, text string) error {
+		Notify: func(_ context.Context, text string, dev watchdb.Device) error {
 			e.mu.Lock()
 			defer e.mu.Unlock()
+			if e.noChannel {
+				return ErrNoChannel
+			}
 			e.queued = append(e.queued, text)
 			return nil
 		},
@@ -500,6 +504,12 @@ func TestDevicePushAndTestNotification(t *testing.T) {
 	}
 	if _, queued := e.snapshot(); len(queued) != 1 || !strings.Contains(queued[0], "HP Fandi") {
 		t.Errorf("queued = %q", queued)
+	}
+	e.mu.Lock()
+	e.noChannel = true
+	e.mu.Unlock()
+	if status, body := e.do("POST", "/v1/test-notification", tok, nil); status != 503 || !strings.Contains(string(body), "unavailable") {
+		t.Errorf("no channel: %d %s", status, body)
 	}
 }
 

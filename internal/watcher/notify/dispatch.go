@@ -82,6 +82,21 @@ func (d *Dispatcher) Flush(ctx context.Context) error {
 		if next > now.Unix() {
 			return nil
 		}
+		if m.Telegram == watchdb.TelegramFallback {
+			delivered, waiting, err := d.st.PushOutcome(ctx, m.ID)
+			if err != nil {
+				return err
+			}
+			if delivered {
+				if err := d.st.MarkSkipped(ctx, m.ID, now.Unix()); err != nil {
+					return err
+				}
+				continue
+			}
+			if waiting && now.Sub(time.Unix(m.CreatedAt, 0)) < FallbackAfter {
+				return nil // push may still get through; keep the order
+			}
+		}
 		if d.sender == nil {
 			if err := d.st.MarkFailed(ctx, m.ID, now.Unix(), "Telegram belum diatur"); err != nil {
 				return err

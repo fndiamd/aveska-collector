@@ -11,6 +11,9 @@
       "w2"
     ]
   },
+  "notify": {
+    "telegram": true
+  },
   "limits": {
     "ram": 90,
     "disk": 80

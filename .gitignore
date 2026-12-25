@@ -13,3 +13,6 @@ GoogleService-Info.plist
 *.db-wal
 *.db-shm
 /dist/
+/cmd/aveska/aveska
+/cmd/aveska-watcher/aveska-watcher
+fcm.json

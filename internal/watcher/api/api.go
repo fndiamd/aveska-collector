@@ -19,6 +19,9 @@ import (
 	"github.com/fndiamd/aveska-collector/internal/watcher/watchdb"
 )
 
+// ErrNoChannel means no channel could deliver a test notification.
+var ErrNoChannel = errors.New("no notification channel")
+
 // MaxBody bounds a request body.
 const MaxBody = 256 << 10
 
@@ -32,8 +35,10 @@ type Deps struct {
 	OnConfig func()
 	// Health reports why the watcher is not working, nil when it is.
 	Health func() error
-	// Notify queues a test notification; nil means no channel is set up.
-	Notify func(ctx context.Context, text string) error
+	// Notify queues a test notification for Telegram and for the phone's
+	// push. It returns ErrNoChannel when neither can deliver; nil Notify
+	// behaves the same.
+	Notify func(ctx context.Context, text string, dev watchdb.Device) error
 	// Timezone is the default of a configuration not saved yet.
 	Timezone string
 	Now      func() time.Time
