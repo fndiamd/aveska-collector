@@ -179,6 +179,55 @@ echo "# doctor"
 c $BIN doctor | tee "$WORK/doctor.txt"
 pass "doctor passes"
 
+echo "# log readers"
+# snapshot_after T waits for a sample taken after T and prints it.
+snapshot_after() { wait_sample "$1" >/dev/null; hp snapshot; }
+ssh-keygen -q -t ed25519 -N '' -C deploy -f "$WORK/deploy"
+ssh-keygen -q -t ed25519 -N '' -C stranger -f "$WORK/stranger"
+c useradd --create-home --shell /bin/bash deploy
+c install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+docker cp "$WORK/deploy.pub" "$NAME:/home/deploy/.ssh/authorized_keys"
+c chown deploy:deploy /home/deploy/.ssh/authorized_keys
+ssh -i "$WORK/deploy" "${SSH_OPTS[@]}" deploy@127.0.0.1 true || fail "deploy cannot log in"
+for _ in 1 2 3; do
+	ssh -i "$WORK/stranger" "${SSH_OPTS[@]}" root@127.0.0.1 true 2>/dev/null && fail "stranger logged in as root"
+done
+c sh -c 'for i in 1 2 3 4 5; do curl -s -o /dev/null http://127.0.0.1/; curl -s -o /dev/null http://127.0.0.1/missing?token=x; done'
+now=$(c date +%s)
+snap=$(snapshot_after "$now")
+echo "$snap" | jq -e '.security.lastLogin.user == "deploy" and .security.failedLogins24h >= 3' >/dev/null \
+	|| fail "real sshd logins not read: $(echo "$snap" | jq -c .security)"
+echo "$snap" | jq -e '.traffic.requests1h >= 10 and .traffic.status["4xx"] >= 5 and (.traffic.topPaths | map(.path) | index("/missing")) != null' >/dev/null \
+	|| fail "nginx access log not read: $(echo "$snap" | jq -c .traffic)"
+pass "sshd logins (success and failure) and nginx traffic are read from the real host"
+
+# OpenSSH 9.8+ logs as sshd-session; Ubuntu 24.04 still has 9.6, so the
+# identifier is written to the real journal with logger.
+c logger -t sshd-session "Accepted publickey for tester from 192.0.2.77 port 4444 ssh2: ED25519 SHA256:x"
+now=$(c date +%s)
+snap=$(snapshot_after "$now")
+echo "$snap" | jq -e '.security.lastLogin.user == "tester" and .security.lastLogin.ip == "192.0.2.77"' >/dev/null \
+	|| fail "sshd-session entry not read: $(echo "$snap" | jq -c .security)"
+pass "journal entries from sshd-session are read"
+
+c install -d /var/www/portal/storage/logs /var/www/portal/storage/framework
+c touch /var/www/portal/artisan /var/www/portal/storage/logs/laravel.log /var/www/portal/storage/framework/aveska-schedule
+c $BIN app add portal --path /var/www/portal --type laravel
+c $BIN app list | grep -q '^portal  laravel  /var/www/portal' || fail "app list"
+now=$(c date +%s)
+snapshot_after "$now" | jq -e '.apps[0].name == "portal" and .apps[0].errors24h == 0 and .apps[0].schedulerSeenAt != null and .apps[0].queueSeenAt == null' >/dev/null \
+	|| fail "app not in snapshot: $(hp snapshot | jq -c .apps)"
+c sh -c 'printf "%s\n" "[$(date "+%Y-%m-%d %H:%M:%S")] production.ERROR: Mail to budi@example.com failed {\"exception\":\"[object] (RuntimeException(code: 0): Mail to budi@example.com failed at /var/www/portal/app/Mail/Sender.php:12)\"}" >> /var/www/portal/storage/logs/laravel.log'
+now=$(c date +%s)
+snapshot_after "$now" | jq -e '.apps[0].errors24h == 1' >/dev/null || fail "laravel error not counted: $(hp snapshot | jq -c .apps)"
+hp errors portal >"$WORK/errors.json"
+jq -e '.groups | length == 1 and .[0].type == "RuntimeException" and .[0].location == "Sender" and (.[0].message | contains("[email]")) and (.[0].message | contains("@") | not)' "$WORK/errors.json" >/dev/null \
+	|| fail "errors query: $(cat "$WORK/errors.json")"
+c $BIN doctor | tee "$WORK/doctor2.txt"
+grep -q '\[OK\] login SSH (journald) terbaca' "$WORK/doctor2.txt" || fail "doctor does not see the journal"
+grep -q '\[OK\] log app terbaca' "$WORK/doctor2.txt" || fail "doctor does not see the app log"
+pass "laravel errors are grouped, redacted, and served by the errors query"
+
 echo "# restart after kill -9 and after reboot"
 pid1=$(c systemctl show -p MainPID --value aveska)
 c kill -9 "$pid1"
