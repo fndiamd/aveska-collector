@@ -38,35 +38,46 @@ func TestHealth(t *testing.T) {
 }
 
 func TestPingerPingsOnlyWhileHealthy(t *testing.T) {
-	var pings atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.UserAgent(), "aveska-watcher/") {
-			t.Errorf("user agent %q", r.UserAgent())
-		}
-		pings.Add(1)
-	}))
-	defer srv.Close()
+	server := func(pings *atomic.Int32) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasPrefix(r.UserAgent(), "aveska-watcher/") {
+				t.Errorf("user agent %q", r.UserAgent())
+			}
+			pings.Add(1)
+		}))
+	}
 	var healthy atomic.Bool
 	healthy.Store(true)
-	p := &Pinger{URL: srv.URL + "/ping/secret-id", Every: 10 * time.Millisecond, Log: quiet, Health: func() error {
+	p := &Pinger{Every: 10 * time.Millisecond, Log: quiet, Health: func() error {
 		if healthy.Load() {
 			return nil
 		}
 		return errors.New("stuck")
 	}}
+
+	var okPings atomic.Int32
+	srv := server(&okPings)
+	p.URL = srv.URL + "/ping/secret-id"
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	p.Run(ctx)
 	cancel()
-	if pings.Load() < 3 {
-		t.Errorf("healthy watcher pinged %d times", pings.Load())
+	// Close waits for a ping still in flight when Run returned.
+	srv.Close()
+	if okPings.Load() < 3 {
+		t.Errorf("healthy watcher pinged %d times", okPings.Load())
 	}
+
 	healthy.Store(false)
-	before := pings.Load()
+	var stuckPings atomic.Int32
+	srv = server(&stuckPings)
+	defer srv.Close()
+	p.URL = srv.URL + "/ping/secret-id"
 	ctx, cancel = context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	p.Run(ctx)
-	if pings.Load() != before {
-		t.Error("unhealthy watcher still pinged")
+	srv.Close()
+	if n := stuckPings.Load(); n != 0 {
+		t.Errorf("unhealthy watcher pinged %d times", n)
 	}
 }
 
