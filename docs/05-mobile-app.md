@@ -16,7 +16,7 @@ Pakai versi stabil terbaru saat mulai, lalu kunci lewat `pubspec.lock`.
 | Biometrik | `local_auth` |
 | Data lokal | `drift` |
 | HTTP | `http` atau `dio` |
-| Push | `firebase_messaging` |
+| Push | `firebase_core` + `firebase_messaging`, tanpa plugin `google-services` |
 | Grafik | `CustomPainter`; satu garis tidak perlu library grafik |
 
 ## Struktur
@@ -124,11 +124,27 @@ Font Figtree dibundel sebagai aset. Pakai gaya desainnya saja; jangan memakai lo
 - Status di kartu: data SSH untuk VPS yang terjangkau, watcher untuk uptime dan kondisi terakhir VPS yang mati.
 - Menghapus VPS dari aplikasi tidak menghapus collector di server.
 
+## Watcher di aplikasi
+
+- **Pairing.** Setelan → Pasang watcher: alamat `https://`, kode 6 angka dari `sudo aveska-watcher pair`, dan nama HP. Token HP disimpan di penyimpanan aman, alamat dan `deviceId` di database. Putuskan menghapus token dan alamat; data lokal tetap.
+- **Setelah pairing.** Kalau konfigurasi watcher masih revisi 0, aplikasi mengirim konfigurasi HP. Kalau HP belum punya VPS atau app, konfigurasi watcher langsung dipakai (HP baru). Kalau keduanya berisi, pengguna memilih **Pakai konfigurasi watcher** atau **Kirim konfigurasi HP ini**.
+- **Sinkronisasi.** Setiap perubahan disimpan lokal dulu, lalu dikirim dengan `revision` terakhir dari watcher. Perubahan yang belum terkirim ditandai dan dicoba lagi saat aplikasi dibuka, saat menyegarkan, atau saat perubahan berikutnya. `409` berarti HP lain mengubah konfigurasi: perubahan yang tertunda diterapkan ulang di atas konfigurasi terbaru lalu dikirim lagi, paling banyak 3 kali. Kalau perubahan tertunda sudah hilang karena aplikasi ditutup, Setelan menampilkan pilihan yang sama seperti setelah pairing. Saat tidak ada perubahan tertunda, konfigurasi watcher dengan revisi lebih baru menggantikan salinan lokal.
+- **HP baru.** Konfigurasi pulih tanpa host key dan private key. Setiap VPS meminta persetujuan sidik jari host seperti saat menambah VPS, dan menampilkan `sudo aveska key add "..."` untuk key HP baru.
+- **Status.** `GET /v1/state` disimpan di database. Kalau watcher tidak terjangkau, data terakhir dipakai beserta umurnya; kegagalan watcher tidak menghentikan pembacaan SSH.
+- **Token VPS.** Detail VPS → Hubungkan ke watcher memanggil `POST /v1/servers/{id}/token` dan menampilkan sekali `sudo aveska watcher add <alamat> --token-stdin` beserta tokennya, dengan Salin dan Bagikan. Token tidak disimpan di HP.
+- **Alert.** Daftar dari `GET /v1/alerts` dengan halaman berikutnya lewat `nextBefore`; bisukan 30 menit atau bunyikan lagi. `409` berarti alert sudah pulih dan daftar dimuat ulang.
+- **Riwayat app.** Detail app menampilkan uptime dan waktu respons 24 jam, 7 hari, dan 30 hari dari `GET /v1/apps/{id}/history`.
+- **Tanpa watcher.** Semua layar SSH tetap jalan. Alert, riwayat uptime, dan token VPS menampilkan ajakan memasang watcher.
+
 ## Notifikasi
 
 - Minta izin saat pengguna mengaktifkan push, bukan saat pertama dibuka.
-- Pisahkan channel Android `critical` dan `default`.
-- Ketukan notifikasi membuka detail terkait, setelah biometrik kalau aktif.
+- Pisahkan channel Android `critical` (Alert kritis) dan `default` (Alert lain). Channel dibuat di `MainActivity` sebelum pesan pertama.
+- Ketukan notifikasi membuka detail terkait, setelah biometrik kalau aktif. Data push dijelaskan di `02-kontrak-data.md`.
+- Push mendaftar dengan Firebase Installation ID (`register()` dan `onRegistered`, diaktifkan di `AndroidManifest.xml`), karena token FCM sudah deprecated. ID itu dikirim lewat `PUT /v1/device/push` dan dikirim ulang setiap kali berubah.
+- Konfigurasi Firebase dibaca dari `--dart-define-from-file=firebase.local.json` (file tidak di-commit; dibuat dengan `dart run tool/firebase_env.dart`). APK tanpa nilai itu berjalan tanpa push, dan switch Notifikasi HP menjelaskannya.
+- Switch Telegram di Setelan mengubah `notify.telegram` di konfigurasi watcher: nyala berarti setiap alert juga ke Telegram, mati berarti Telegram hanya saat push tidak sampai.
+- Kirim notifikasi uji memanggil `POST /v1/test-notification`.
 
 ## Tes wajib
 
@@ -138,3 +154,5 @@ Font Figtree dibundel sebagai aset. Pakai gaya desainnya saja; jangan memakai lo
 - Ukuran teks sistem 200%, layar lebar 360, dan TalkBack.
 - Host key berubah selalu memblokir query.
 - Alur tambah VPS dari awal sampai tersimpan dengan repository palsu.
+- Klien watcher terhadap contoh di `contracts/`, sinkronisasi dengan `409`, pairing, dan pemulihan di HP baru.
+- Data push dari `contracts/push.json` membuka rute yang benar.

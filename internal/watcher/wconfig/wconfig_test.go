@@ -126,3 +126,22 @@ func TestWithRevisionKeepsUnknownFields(t *testing.T) {
 		t.Errorf("out = %s", s)
 	}
 }
+
+func TestTelegramAlwaysDefaultsToTrue(t *testing.T) {
+	cases := map[string]bool{
+		`{}`:                            true,
+		`{"notify":{}}`:                 true,
+		`{"notify":{"telegram":true}}`:  true,
+		`{"notify":{"telegram":false}}`: false,
+		`{"notify":{"telegram":null}}`:  true,
+	}
+	for raw, want := range cases {
+		var c Config
+		if err := json.Unmarshal([]byte(raw), &c); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.TelegramAlways(); got != want {
+			t.Errorf("%s: TelegramAlways = %v, want %v", raw, got, want)
+		}
+	}
+}

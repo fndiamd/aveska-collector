@@ -8,9 +8,12 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/user"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/fndiamd/aveska-collector/internal/install"
 	"github.com/fndiamd/aveska-collector/internal/watcher/alerting"
 	"github.com/fndiamd/aveska-collector/internal/watcher/checker"
 	"github.com/fndiamd/aveska-collector/internal/watcher/watchdb"
@@ -57,8 +60,13 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	pushOK := checkFCM(ctx, s, say)
 	if tg := s.telegram(); tg == nil {
-		say("GAGAL", "TELEGRAM_BOT_TOKEN dan TELEGRAM_CHAT_ID belum diisi; alert hanya tercatat")
+		if pushOK {
+			say("PERINGATAN", "Telegram belum diatur; alert hanya lewat push ke HP. Isi TELEGRAM_BOT_TOKEN dan TELEGRAM_CHAT_ID sebagai cadangan")
+		} else {
+			say("GAGAL", "TELEGRAM_BOT_TOKEN dan TELEGRAM_CHAT_ID belum diisi dan push belum aktif; alert hanya tercatat")
+		}
 	} else if name, err := tg.BotName(ctx); err != nil {
 		say("GAGAL", "Telegram: %v", err)
 	} else {
@@ -129,10 +137,19 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 		say(level, "VPS %s (%s): %s", srv.ID, srv.Name, describeServer(srv, now))
 	}
 	if devs, err := db.Devices(ctx); err == nil {
-		if len(devs) == 0 {
+		push := 0
+		for _, d := range devs {
+			if d.PushToken != nil {
+				push++
+			}
+		}
+		switch {
+		case len(devs) == 0:
 			say("PERINGATAN", "belum ada HP terhubung; jalankan: sudo aveska-watcher pair")
-		} else {
-			say("OK", "%d HP terhubung; lihat: sudo aveska-watcher devices", len(devs))
+		case pushOK && push == 0:
+			say("PERINGATAN", "%d HP terhubung, belum ada yang menyalakan push di aplikasi", len(devs))
+		default:
+			say("OK", "%d HP terhubung, %d dengan push; lihat: sudo aveska-watcher devices", len(devs), push)
 		}
 	}
 	if raw, rev, err := db.Config(ctx); err == nil {
@@ -162,7 +179,46 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 			say("OK", "antrean pesan kosong")
 		}
 	}
+	if ps, err := db.Pushes(ctx, now.Add(-24*time.Hour).Unix()); err == nil {
+		switch {
+		case ps.Failed > 0:
+			say("PERINGATAN", "%d push gagal dalam 24 jam terakhir: %s", ps.Failed, ps.LastError)
+		case ps.Waiting > 0:
+			say("PERINGATAN", "%d push menunggu dikirim ulang: %s", ps.Waiting, strings.TrimSpace(ps.LastError))
+		}
+	}
 	return exitCode(failed)
+}
+
+// checkFCM reports the push setup and whether push can work.
+func checkFCM(ctx context.Context, s settings, say func(level, format string, a ...any)) bool {
+	if s.FCMProjectID == "" {
+		say("OK", "push ke HP mati (FCM_PROJECT_ID kosong); lihat docs/09-panduan-firebase.md untuk menyalakannya")
+		return false
+	}
+	if st, err := os.Stat(s.FCMCredentials); err == nil {
+		perm := st.Mode().Perm()
+		_, gid, oerr := statOwner(s.FCMCredentials)
+		group, gerr := user.LookupGroup(install.WatcherUser)
+		fix := fmt.Sprintf("sudo chown root:%s %s && sudo chmod 640 %s", install.WatcherUser, s.FCMCredentials, s.FCMCredentials)
+		switch {
+		case perm&0o007 != 0:
+			say("GAGAL", "%s berisi kunci service account dan terbaca semua user: %s", s.FCMCredentials, fix)
+		case oerr == nil && gerr == nil && (strconv.Itoa(gid) != group.Gid || perm&0o040 == 0):
+			say("GAGAL", "service %s tidak bisa membaca %s: %s", install.WatcherUser, s.FCMCredentials, fix)
+		}
+	}
+	fcm, err := s.fcm()
+	if err != nil {
+		say("GAGAL", "push: %v", err)
+		return false
+	}
+	if _, err := fcm.AccessToken(ctx); err != nil {
+		say("GAGAL", "push: %v; periksa file kredensial dan role Firebase Cloud Messaging API Admin", err)
+		return false
+	}
+	say("OK", "push lewat FCM proyek %s sebagai %s", s.FCMProjectID, fcm.Account.ClientEmail)
+	return true
 }
 
 func deref(p *int) int {

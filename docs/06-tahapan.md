@@ -178,6 +178,8 @@ langkah Firebase yang harus saya lakukan sendiri.
 - [ ] Aplikasi tetap berguna tanpa watcher
 - [ ] Konfigurasi pulih di HP baru tanpa private key lama
 
+Watcher mengirim push lewat FCM HTTP v1 ke Firebase Installation ID setiap HP, dengan antrean dan kirim ulang sendiri; Telegram tetap jalan bersama push atau hanya sebagai cadangan (`notify.telegram`). Aplikasi memasangkan watcher dengan kode, menyinkronkan konfigurasi dengan penanganan `409`, menampilkan alert, mute, riwayat uptime, jam tenang, dan token VPS. Tes: `internal/watcher/notify/push_test.go` dan `cmd/aveska-watcher/push_test.go` (FCM palsu, Telegram cadangan, token tidak terdaftar), `test/watcher/watcher_repos_test.dart` (pairing, `409`, HP baru, watcher tidak terjangkau), dan `test/push/push_flow_test.dart` (ketukan push membuka detail). Keempat kriteria dicoba di HP dengan proyek Firebase sungguhan; langkahnya ada di `09-panduan-firebase.md` dan `08-tugas-pemilik.md`.
+
 ## Tahap 9: Deteksi anomali
 
 ```

@@ -556,11 +556,15 @@ func (h *Handler) devicePush(w http.ResponseWriter, r *http.Request, dev watchdb
 }
 
 func (h *Handler) testNotification(w http.ResponseWriter, r *http.Request, dev watchdb.Device) {
-	if h.Notify == nil {
-		writeError(w, http.StatusServiceUnavailable, CodeUnavailable, "Telegram belum diatur di watcher")
+	err := ErrNoChannel
+	if h.Notify != nil {
+		err = h.Notify(r.Context(), fmt.Sprintf("[TES] Notifikasi uji dari %s.", dev.Name), dev)
+	}
+	if errors.Is(err, ErrNoChannel) {
+		writeError(w, http.StatusServiceUnavailable, CodeUnavailable, "Telegram belum diatur di watcher dan push HP ini belum aktif")
 		return
 	}
-	if err := h.Notify(r.Context(), fmt.Sprintf("[TES] Notifikasi uji dari %s. Alert akan dikirim ke chat ini.", dev.Name)); err != nil {
+	if err != nil {
 		h.unavailable(w, "test notification", err)
 		return
 	}

@@ -25,6 +25,20 @@ type Config struct {
 	Workspaces []Workspace `json:"workspaces"`
 	Servers    []Server    `json:"servers"`
 	Apps       []App       `json:"apps"`
+	// Notify is optional; a configuration saved before Tahap 8 has none.
+	Notify *Notify `json:"notify,omitempty"`
+}
+
+// Notify chooses how alerts reach the owner.
+type Notify struct {
+	// Telegram false sends a message to Telegram only when push could not
+	// deliver it. Missing means true.
+	Telegram *bool `json:"telegram"`
+}
+
+// TelegramAlways reports whether every message also goes to Telegram.
+func (c Config) TelegramAlways() bool {
+	return c.Notify == nil || c.Notify.Telegram == nil || *c.Notify.Telegram
 }
 
 // Quiet holds the quiet hours. From and To are "HH:MM" in Timezone; the
@@ -89,6 +103,7 @@ func Default(timezone string) Config {
 		Workspaces: []Workspace{},
 		Servers:    []Server{},
 		Apps:       []App{},
+		Notify:     &Notify{Telegram: new(true)},
 	}
 }
 

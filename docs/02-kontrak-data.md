@@ -94,7 +94,7 @@ Token HP berbentuk `dev_` diikuti 43 karakter base64url dan disimpan sebagai has
 
 **Pairing.** `sudo aveska-watcher pair` membuat kode 6 angka yang berlaku 10 menit dan sekali pakai. Kode baru menggantikan kode lama. Setelah 5 kode salah, kode yang aktif dihapus. `POST /v1/pair` dibatasi 20 permintaan per menit untuk semua pengirim. `deviceName` 1-60 karakter. Jawaban berisi `deviceId` (`d` diikuti angka) dan token HP, yang hanya dikirim sekali.
 
-**Konfigurasi.** Sebelum aplikasi menyimpan apa pun, `GET /v1/config` menjawab konfigurasi bawaan dengan `revision: 0`, jam tenang mati, batas 90 dan 80, dan daftar kosong. `PUT /v1/config` menyertakan `revision` terakhir yang diketahui. Kalau sama dengan milik watcher, konfigurasi disimpan dengan `revision` bertambah satu dan dijawab `200` dengan isi tersimpan. Kalau berbeda, watcher menjawab `409` dengan isi sama seperti `GET /v1/config`, jadi perubahan dari HP lain tidak tertimpa. Field yang tidak dikenal watcher ikut disimpan dan dikembalikan apa adanya.
+**Konfigurasi.** Sebelum aplikasi menyimpan apa pun, `GET /v1/config` menjawab konfigurasi bawaan dengan `revision: 0`, jam tenang mati, batas 90 dan 80, `notify.telegram` `true`, dan daftar kosong. `PUT /v1/config` menyertakan `revision` terakhir yang diketahui. Kalau sama dengan milik watcher, konfigurasi disimpan dengan `revision` bertambah satu dan dijawab `200` dengan isi tersimpan. Kalau berbeda, watcher menjawab `409` dengan isi sama seperti `GET /v1/config`, jadi perubahan dari HP lain tidak tertimpa. Field yang tidak dikenal watcher ikut disimpan dan dikembalikan apa adanya.
 
 Watcher memeriksa: `v` 1, zona waktu dikenal, jam tenang `HH:MM` dengan mulai dan selesai berbeda, batas RAM dan disk 10-99, id `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` tanpa dobel, setiap `workspaceId` dan `serverId` merujuk ke yang ada, nama 1-80 karakter satu baris, URL app `http` atau `https` tanpa nama pengguna dan password, dan `healthPath` kosong atau diawali `/`. Maksimal 500 workspace, VPS, dan app.
 
@@ -110,7 +110,20 @@ VPS dan app yang hilang dari konfigurasi baru berhenti dipantau: token, status, 
 
 **Mute.** `minutes` 0-10080 (7 hari). Mute hanya menahan pengingat alert `critical`; pesan pulih tetap dikirim. Jawaban `200` berisi `{"v": 1, "alert": {...}}` dengan bentuk satu alert di `alerts.json`. Alert yang sudah pulih dijawab `409`.
 
-**Push dan uji.** `PUT /v1/device/push` menerima `{"v": 1, "token": "..."}` dan menjawab `204`; `token: null` menghapusnya. Token FCM baru dipakai di Tahap 8. `POST /v1/test-notification` mengantrekan pesan `[TES]` ke Telegram dan menjawab `202`.
+**Push dan uji.** `PUT /v1/device/push` menerima `{"v": 1, "token": "..."}` dan menjawab `204`; `token: null` menghapusnya. `POST /v1/test-notification` mengantrekan pesan `[TES]` ke Telegram (kalau diatur) dan ke push HP yang meminta (kalau push watcher aktif dan HP sudah mengirim token), lalu menjawab `202`. Kalau keduanya tidak ada, jawabannya `503`.
+
+**Saluran notifikasi.** `notify.telegram` di konfigurasi bernilai `true` kalau tidak ada. `true` mengirim setiap pesan ke Telegram dan ke push. `false` menjadikan Telegram cadangan: pesan ke Telegram hanya kalau push tidak diterima FCM untuk HP mana pun dalam 2 menit, atau tidak ada HP dengan push. Kalau push watcher tidak aktif, Telegram selalu dipakai. Kalau Telegram tidak diatur, pesan hanya lewat push.
+
+**Isi push.** Watcher mengirim pesan FCM HTTP v1 ke setiap HP yang menyalakan push, dengan target `fid`. Nilai `token` di `PUT /v1/device/push` adalah Firebase Installation ID (FID) dari `FirebaseMessaging.register()`; registration token lama sudah deprecated di FCM. Baris pertama pesan menjadi judul, sisanya isi. Channel Android `critical` dengan prioritas tinggi untuk alert `critical`, `default` untuk yang lain, termasuk pesan pulih. `tag` sama dengan id alert, jadi pesan pulih dan pengingat mengganti notifikasi sebelumnya. Field `data` (semua string):
+
+| Field | Isi |
+|---|---|
+| `level` | `critical`, `warning`, `resolved`, `summary`, atau `test` |
+| `alertId` | Id alert, kosong untuk ringkasan dan pesan uji |
+| `targetType` | `server` atau `app`, kosong tanpa `alertId` |
+| `targetId` | Id VPS atau app di konfigurasi |
+
+Ketukan membuka `/server/{targetId}` atau `/app/{targetId}`, dan `/alerts` kalau `alertId` kosong. Contoh ada di `push.json`.
 
 ## Aturan alert
 
@@ -142,7 +155,7 @@ Batas RAM dan disk bisa diubah di aplikasi. Lonjakan trafik baru dinilai setelah
 - Kalau VPS mati, app di VPS itu digabung ke alert VPS. Pesan VPS mati menyebut app di VPS itu. Alert app ditahan sejak VPS-nya terlambat mengirim heartbeat 90 detik, karena cek URL bisa gagal lebih dulu daripada aturan VPS mati. Kalau VPS hidup lagi dan app masih mati, alert app dikirim saat itu. Kalau app pulih bersama VPS, tidak ada pesan app.
 - Setelah watcher menyala, tunggu 3 menit sebelum menilai VPS mati dan sebelum mengirim pengingat. Alert dan antrean pesan tersimpan di SQLite, jadi restart tidak mengirim ulang pesan lama.
 - VPS yang belum pernah mengirim heartbeat belum dinilai.
-- Pesan yang gagal dikirim diulang berurutan dengan jeda 30 detik yang berlipat dua sampai 30 menit, lalu dibuang setelah 24 jam.
+- Pesan yang gagal dikirim diulang berurutan dengan jeda 30 detik yang berlipat dua sampai 30 menit, lalu dibuang setelah 24 jam. Telegram dan push punya antrean sendiri; urutan push dijaga per HP. Kalau FCM menjawab `QUOTA_EXCEEDED`, jeda minimal 1 menit. Token HP yang dinyatakan `UNREGISTERED` dihapus.
 - Kalau cek URL gagal, watcher memastikan dulu koneksinya sendiri dengan membuka koneksi TCP ke `NET_CHECK` (bawaan `1.1.1.1:443` dan `8.8.8.8:443`, hasilnya diingat 30 detik). Kalau watcher sendiri offline, kegagalan itu tidak dihitung.
 - Service berhenti memakai dua sampel heartbeat yang diterapkan berturut-turut: sampel pertama membuka alert `pending`, sampel kedua membuatnya `firing`. Service yang `active: null` tidak mengubah apa pun. Service yang hilang dari heartbeat ditutup tanpa pesan.
 - Queue dan scheduler, login, OOM, error aplikasi, 5xx, dan lonjakan trafik dinilai mulai Tahap 9, setelah pembaca log ada.

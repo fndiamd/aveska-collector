@@ -1,5 +1,6 @@
 // Command aveska-watcher receives heartbeats, checks app URLs, judges alert
-// rules, sends alerts to Telegram, and serves the phone API.
+// rules, sends alerts to Telegram and to phones through FCM, and serves the
+// phone API.
 package main
 
 import (
@@ -120,7 +121,14 @@ type settings struct {
 	PublicURL      string
 	HealthcheckURL string
 	NetCheck       []string
+	FCMProjectID   string
+	FCMCredentials string
+	FCMAPI         string
 }
+
+// DefaultFCMCredentials is where the service account key file is read from
+// when FCM_CREDENTIALS is empty.
+const DefaultFCMCredentials = "/etc/aveska-watcher/fcm.json"
 
 func settingsFrom(get func(string) string) settings {
 	s := settings{
@@ -132,6 +140,12 @@ func settingsFrom(get func(string) string) settings {
 		Timezone:       get("TIMEZONE"),
 		PublicURL:      strings.TrimRight(get("PUBLIC_URL"), "/"),
 		HealthcheckURL: get("HEALTHCHECK_URL"),
+		FCMProjectID:   strings.TrimSpace(get("FCM_PROJECT_ID")),
+		FCMCredentials: get("FCM_CREDENTIALS"),
+		FCMAPI:         get("FCM_API_URL"),
+	}
+	if s.FCMCredentials == "" {
+		s.FCMCredentials = DefaultFCMCredentials
 	}
 	switch nc := strings.TrimSpace(get("NET_CHECK")); nc {
 	case "":
@@ -163,6 +177,19 @@ func (s settings) telegram() *notify.Telegram {
 	return &notify.Telegram{BaseURL: s.TelegramAPI, Token: s.TelegramToken, ChatID: s.TelegramChat}
 }
 
+// fcm returns the FCM sender, nil without FCM_PROJECT_ID, or an error when
+// the credentials cannot be used.
+func (s settings) fcm() (*notify.FCM, error) {
+	if s.FCMProjectID == "" {
+		return nil, nil
+	}
+	sa, err := notify.LoadServiceAccount(s.FCMCredentials)
+	if err != nil {
+		return nil, fmt.Errorf("FCM_CREDENTIALS %s: %w", s.FCMCredentials, err)
+	}
+	return &notify.FCM{ProjectID: s.FCMProjectID, Account: sa, BaseURL: s.FCMAPI}, nil
+}
+
 // HealthStale is how old the last rule tick may be before /healthz fails.
 const HealthStale = 6 * TickEvery
 
@@ -181,11 +208,24 @@ func serve(ctx context.Context, s settings, log *slog.Logger, ready func(addr st
 	var sender notify.Sender
 	if tg := s.telegram(); tg != nil {
 		sender = tg
-	} else {
-		log.Warn("TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is empty: alerts are recorded but not sent")
+	}
+	var pusher notify.PushSender
+	fcm, err := s.fcm()
+	switch {
+	case err != nil:
+		// Push stays off; Telegram still works, and doctor names the cause.
+		log.Error("push disabled", "err", err)
+	case fcm != nil:
+		pusher = fcm
+	}
+	if sender == nil && pusher == nil {
+		log.Warn("neither Telegram nor FCM is set up: alerts are recorded but not sent")
 	}
 	disp := notify.NewDispatcher(st, sender, nil, log)
-	eng := alerting.New(alerting.Config{Store: st, Timezone: s.Timezone, Log: log, Wake: disp.Wake})
+	pushDisp := notify.NewPushDispatcher(st, pusher, nil, log, disp.Wake)
+	wake := func() { disp.Wake(); pushDisp.Wake() }
+	eng := alerting.New(alerting.Config{Store: st, Timezone: s.Timezone, Log: log, Wake: wake,
+		Push: pusher != nil, NoTelegram: sender == nil})
 	health := &selfwatch.Health{StaleAfter: HealthStale, Ping: st.Ping}
 	prober := &checker.Prober{Addrs: s.NetCheck}
 	client := checker.NewClient()
@@ -214,14 +254,19 @@ func serve(ctx context.Context, s settings, log *slog.Logger, ready func(addr st
 		Timezone:    s.Timezone,
 		Log:         log,
 	}
-	if sender != nil {
-		deps.Notify = func(ctx context.Context, text string) error {
-			if err := st.Enqueue(ctx, text, time.Now().Unix()); err != nil {
-				return err
-			}
-			disp.Wake()
-			return nil
+	deps.Notify = func(ctx context.Context, text string, dev watchdb.Device) error {
+		var devices []int64
+		if pusher != nil && dev.PushToken != nil {
+			devices = []int64{dev.ID}
 		}
+		if sender == nil && devices == nil {
+			return api.ErrNoChannel
+		}
+		if err := st.EnqueueTest(ctx, text, time.Now().Unix(), sender != nil, devices); err != nil {
+			return err
+		}
+		wake()
+		return nil
 	}
 	srv := &http.Server{
 		Handler:           api.New(deps),
@@ -240,13 +285,14 @@ func serve(ctx context.Context, s settings, log *slog.Logger, ready func(addr st
 	go func() { served <- srv.Serve(ln) }()
 	var bg sync.WaitGroup
 	bg.Go(func() { disp.Run(ctx) })
+	bg.Go(func() { pushDisp.Run(ctx) })
 	bg.Go(func() { sched.Run(ctx) })
 	if s.HealthcheckURL != "" {
 		p := &selfwatch.Pinger{URL: s.HealthcheckURL, Health: health.Err, Log: log}
 		bg.Go(func() { p.Run(ctx) })
 	}
 	log.Info("watcher started", "version", buildinfo.Version, "listen", ln.Addr().String(), "db", s.DB,
-		"telegram", sender != nil, "healthcheck", s.HealthcheckURL != "")
+		"telegram", sender != nil, "push", pusher != nil, "healthcheck", s.HealthcheckURL != "")
 
 	tick := func() {
 		if err := eng.Tick(ctx); err != nil {
