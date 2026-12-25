@@ -214,6 +214,9 @@ func (brokenReader) Latest(context.Context) ([]byte, error) { return nil, errors
 func (brokenReader) History(context.Context, string, int64, int64) ([]contract.Point, error) {
 	return nil, errors.New("database is locked")
 }
+func (brokenReader) ErrorGroups(context.Context, string, int64, int) ([]contract.ErrorGroup, error) {
+	return nil, errors.New("database is locked")
+}
 func (brokenReader) Close() error { return nil }
 
 func TestStoreErrorsAreUnavailable(t *testing.T) {
@@ -226,5 +229,38 @@ func TestStoreErrorsAreUnavailable(t *testing.T) {
 		if strings.Contains(string(out), "locked") || strings.Contains(string(out), "I/O") {
 			t.Errorf("%s: internal error leaked: %s", line, out)
 		}
+	}
+}
+
+func TestErrorsFromStore(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "metrics.db")
+	st, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Save(ctx, store.Sample{T: now.Unix()}, []byte(contractSnapshot(t)))
+	hit := func(fp string, at int64) store.ErrorHit {
+		return store.ErrorHit{App: "portal-data", Fingerprint: fp, Type: "QueryException", Message: "m", Location: "UserController", At: at}
+	}
+	st.RecordErrors(ctx, []store.ErrorHit{
+		hit("old000000000", now.Unix()-2*86400),
+		hit("a1b2c3d4e5f6", now.Unix()-3600), hit("a1b2c3d4e5f6", now.Unix()-60),
+		hit("ffffffffffff", now.Unix()-120),
+	})
+	st.Close()
+	env := Env{Open: func(ctx context.Context) (Reader, error) { return store.OpenReadOnly(ctx, path) }, Now: func() time.Time { return now }}
+	code, out := run(t, env, "errors portal-data")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	contracttest.AssertShape(t, out, "errors.json")
+	var e contract.Errors
+	json.Unmarshal(out, &e)
+	if len(e.Groups) != 2 || e.Groups[0].Fingerprint != "a1b2c3d4e5f6" || e.Groups[0].Count != 2 {
+		t.Errorf("groups %+v", e.Groups)
+	}
+	if code, out := run(t, env, "errors other-app"); code == 0 || errorCode(t, out) != contract.CodeNotFound {
+		t.Errorf("unknown app: exit %d %s", code, out)
 	}
 }

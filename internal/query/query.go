@@ -25,6 +25,7 @@ const maxLine = 128
 type Reader interface {
 	Latest(ctx context.Context) ([]byte, error)
 	History(ctx context.Context, metric string, start, step int64) ([]contract.Point, error)
+	ErrorGroups(ctx context.Context, app string, since int64, limit int) ([]contract.ErrorGroup, error)
 	Close() error
 }
 
@@ -208,8 +209,10 @@ func history(ctx context.Context, r Reader, now time.Time, metric, rangeName, un
 	}, nil
 }
 
-// appErrors answers errors <app>. Log readers arrive in a later stage, so a
-// known app has no groups yet.
+// MaxErrorGroups bounds the errors answer.
+const MaxErrorGroups = 100
+
+// appErrors answers errors <app> for an app listed in the latest snapshot.
 func appErrors(ctx context.Context, r Reader, now time.Time, app string) (contract.Errors, error) {
 	b, err := latest(ctx, r)
 	if err != nil {
@@ -225,11 +228,16 @@ func appErrors(ctx context.Context, r Reader, now time.Time, app string) (contra
 	}
 	for _, a := range snap.Apps {
 		if a.Name == app {
+			since := now.Add(-24 * time.Hour).Unix()
+			groups, err := r.ErrorGroups(ctx, app, since, MaxErrorGroups)
+			if err != nil {
+				return contract.Errors{}, errUnavailable
+			}
 			return contract.Errors{
 				V:      buildinfo.ContractVersion,
 				App:    app,
-				Since:  now.Add(-24 * time.Hour).Unix(),
-				Groups: []contract.ErrorGroup{},
+				Since:  since,
+				Groups: groups,
 			}, nil
 		}
 	}

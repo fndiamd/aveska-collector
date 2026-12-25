@@ -79,6 +79,7 @@ func (h *Host) Checks(ctx context.Context) []Check {
 		add(Warn, "%s", n)
 	}
 	h.checkWatchers(add)
+	h.checkReaders(add)
 	return cs
 }
 
@@ -185,11 +186,19 @@ func (h *Host) checkConfig(add addFunc) {
 		add(Fail, "%s: %v", ConfigPath, err)
 		return
 	}
+	apps := ""
+	if len(cfg.Apps) > 0 {
+		names := make([]string, len(cfg.Apps))
+		for i, a := range cfg.Apps {
+			names[i] = a.Name
+		}
+		apps = ", app: " + strings.Join(names, ", ")
+	}
 	if len(cfg.Services) == 0 {
-		add(OK, "konfigurasi valid, belum ada service yang dipantau")
+		add(OK, "konfigurasi valid, belum ada service yang dipantau%s", apps)
 		return
 	}
-	add(OK, "konfigurasi valid, service: %s", strings.Join(cfg.Services, ", "))
+	add(OK, "konfigurasi valid, service: %s%s", strings.Join(cfg.Services, ", "), apps)
 }
 
 func (h *Host) checkService(ctx context.Context, add addFunc) {

@@ -96,3 +96,46 @@ func TestNormalizeWatcherURL(t *testing.T) {
 		}
 	}
 }
+
+func TestParseApps(t *testing.T) {
+	c, err := Parse(strings.NewReader(`{"apps":[
+		{"name":"portal-data","type":"laravel","path":"/var/www/portal"},
+		{"name":"blog","type":"wordpress","path":"/srv/blog","phpLog":"/var/log/php/blog.log"}],
+		"accessLogs":["/var/log/nginx/access.log","/var/log/nginx/blog.access.log"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := c.App("blog"); !ok || a.PHPLog != "/var/log/php/blog.log" {
+		t.Errorf("app %+v", a)
+	}
+	if got := c.AccessLogPaths(); len(got) != 2 {
+		t.Errorf("access logs %v", got)
+	}
+	none, _ := Parse(strings.NewReader(`{}`))
+	if got := none.AccessLogPaths(); len(got) != 1 || got[0] != DefaultAccessLog {
+		t.Errorf("default access logs %v", got)
+	}
+	off, _ := Parse(strings.NewReader(`{"accessLogs":[]}`))
+	if got := off.AccessLogPaths(); len(got) != 0 {
+		t.Errorf("empty list turns traffic off: %v", got)
+	}
+}
+
+func TestParseRejectsBadApps(t *testing.T) {
+	for _, s := range []string{
+		`{"apps":[{"name":"Portal","type":"laravel","path":"/var/www"}]}`,
+		`{"apps":[{"name":"a;id","type":"laravel","path":"/var/www"}]}`,
+		`{"apps":[{"name":"a","type":"django","path":"/var/www"}]}`,
+		`{"apps":[{"name":"a","type":"laravel","path":"var/www"}]}`,
+		`{"apps":[{"name":"a","type":"laravel","path":"/var/www/../etc"}]}`,
+		`{"apps":[{"name":"a","type":"laravel","path":"/"}]}`,
+		`{"apps":[{"name":"a","type":"laravel","path":"/x\ny"}]}`,
+		`{"apps":[{"name":"a","type":"laravel","path":"/x","phpLog":"rel.log"}]}`,
+		`{"apps":[{"name":"a","type":"laravel","path":"/x"},{"name":"a","type":"wordpress","path":"/y"}]}`,
+		`{"accessLogs":["nginx/access.log"]}`,
+	} {
+		if _, err := Parse(strings.NewReader(s)); err == nil {
+			t.Errorf("Parse(%s) err = nil", s)
+		}
+	}
+}

@@ -172,3 +172,40 @@ func TestMissingFile(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestFileCreatedLaterIsReadFromStart(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "laravel.log")
+	tl := New(p, nil)
+	defer tl.Close()
+	if _, err := tl.Read(func([]byte) {}); !os.IsNotExist(err) {
+		t.Fatalf("err = %v", err)
+	}
+	if !tl.Started() {
+		t.Fatal("a missing file should start the position")
+	}
+	appendFile(t, p, "first error\n")
+	expect(t, readAll(t, tl), "first error")
+}
+
+func TestRotatedAwayFinishesOldFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "app.log")
+	appendFile(t, p, "")
+	tl := New(p, nil)
+	defer tl.Close()
+	readAll(t, tl)
+	appendFile(t, p, "last\n")
+	os.Rename(p, p+".1")
+	var got []string
+	tl.Read(func(b []byte) { got = append(got, string(b)) })
+	expect(t, got, "last")
+	appendFile(t, p, "new\n")
+	expect(t, readAll(t, tl), "new")
+}
+
+func TestUnreadableFileDoesNotStart(t *testing.T) {
+	tl := NewResolver(func() (string, error) { return "", os.ErrPermission }, nil)
+	tl.Read(func([]byte) {})
+	if tl.Started() {
+		t.Error("permission error started the position")
+	}
+}

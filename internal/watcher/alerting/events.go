@@ -88,8 +88,47 @@ func (e *Engine) OnEvent(ctx context.Context, serverID string, ev contract.Event
 			Title:      fmt.Sprintf("Proses %s di %s dimatikan karena RAM habis", proc, srv.Name),
 			Body:       fmt.Sprintf("Kernel mematikan PID %d pukul %s.", num(d, "pid"), v.clock(ev.At)),
 		})
+	case contract.EventAppErrorNew:
+		name, fp := str(d, "app"), str(d, "fingerprint")
+		if name == "" || fp == "" {
+			return nil
+		}
+		t := v.appTarget(srv.ID, srv.Name, name)
+		body := str(d, "message")
+		if loc := str(d, "location"); loc != "" {
+			body += "\nLokasi: " + loc
+		}
+		return v.fireOnce(watchdb.Alert{
+			Rule:       RuleAppErrorNew,
+			Severity:   SeverityWarning,
+			TargetType: t.typ,
+			TargetID:   t.id,
+			Subject:    t.subject(fp),
+			Title:      fmt.Sprintf("Error baru di %s: %s", t.label, str(d, "type")),
+			Body:       body,
+		})
 	}
 	return nil
+}
+
+// target is where an alert about a collector app goes.
+type target struct {
+	typ, id string
+	// prefix tells apart apps of one server when the alert targets the
+	// server.
+	prefix string
+	label  string
+}
+
+func (t target) subject(s string) string { return t.prefix + s }
+
+// appTarget is the app in the configuration linked to the collector app, or
+// else the server with the app name in the subject.
+func (v eval) appTarget(serverID, serverName, collectorApp string) target {
+	if app, ok := v.cfg.CollectorApp(serverID, collectorApp); ok {
+		return target{typ: TargetApp, id: app.ID, label: app.Name}
+	}
+	return target{typ: TargetServer, id: serverID, prefix: collectorApp + ":", label: fmt.Sprintf("%s (%s)", collectorApp, serverName)}
 }
 
 // fireOnce fires a one-shot alert unless the same one is still waiting to

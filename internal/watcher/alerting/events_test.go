@@ -105,3 +105,21 @@ func TestOOMKill(t *testing.T) {
 	h.event(contract.EventOOMKill, `{"process":"php-fpm8.3","pid":48300}`)
 	h.expect("[PERINGATAN] Proses php-fpm8.3")
 }
+
+func TestAppErrorNewTargetsLinkedApp(t *testing.T) {
+	h := newHarness(t, -time.Hour)
+	h.clock.set(0)
+	h.withConfig(nil) // a1 "Portal data" on s1 is collector app portal-data
+	h.event(contract.EventAppErrorNew, `{"app":"portal-data","fingerprint":"a1b2c3d4e5f6","type":"QueryException","message":"SQLSTATE[HY000] [2002] Connection refused","location":"UserController"}`)
+	h.expect("[PERINGATAN] Error baru di Portal data: QueryException\nSQLSTATE[HY000] [2002] Connection refused\nLokasi: UserController")
+	as := h.alertsOf(RuleAppErrorNew)
+	if len(as) != 1 || as[0].TargetType != TargetApp || as[0].TargetID != "a1" || as[0].Subject != "a1b2c3d4e5f6" || as[0].Status != watchdb.StatusResolved {
+		t.Fatalf("alert %+v", as)
+	}
+	// An app the phone does not know goes to the server.
+	h.event(contract.EventAppErrorNew, `{"app":"worker","fingerprint":"ffffffffffff","type":"Error","message":"x","location":""}`)
+	h.expect("[PERINGATAN] Error baru di worker (db-prod-1): Error\nx")
+	if as := h.alertsOf(RuleAppErrorNew); as[0].TargetType != TargetServer || as[0].Subject != "worker:ffffffffffff" {
+		t.Fatalf("server alert %+v", as[0])
+	}
+}

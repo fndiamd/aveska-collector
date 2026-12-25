@@ -20,6 +20,7 @@ import (
 
 	"github.com/fndiamd/aveska-collector/internal/config"
 	"github.com/fndiamd/aveska-collector/internal/heartbeat"
+	"github.com/fndiamd/aveska-collector/internal/logread"
 	"github.com/fndiamd/aveska-collector/internal/sshkey"
 	"github.com/fndiamd/aveska-collector/internal/store"
 )
@@ -439,10 +440,10 @@ func TestReinstallKeepsKeysAndDataAndRestartsOnNewBinary(t *testing.T) {
 func TestInstallServicesFlagKeepsOtherConfigFields(t *testing.T) {
 	f := newFake(t)
 	mustInstall(t, f, InstallOptions{Key: newKey(t, "a"), Services: []string{"nginx"}, ServicesSet: true})
-	f.setFile(ConfigPath, `{"services":["nginx"],"apps":[{"name":"toko"}]}`)
+	f.setFile(ConfigPath, `{"services":["nginx"],"apps":[{"name":"toko","type":"laravel","path":"/var/www/toko"}],"later":{"x":1}}`)
 	mustInstall(t, f, InstallOptions{Services: []string{"nginx", "mysql"}, ServicesSet: true})
 	got := f.file(ConfigPath)
-	if !strings.Contains(got, `"mysql"`) || !strings.Contains(got, `"toko"`) {
+	if !strings.Contains(got, `"mysql"`) || !strings.Contains(got, `"toko"`) || !strings.Contains(got, `"later"`) {
 		t.Fatalf("config = %s", got)
 	}
 }
@@ -735,6 +736,7 @@ func TestDoctorHealthy(t *testing.T) {
 	f.setFile("/proc/4242/status", "Name:\taveska\nVmRSS:\t   14336 kB\nThreads:\t7\n")
 	os.MkdirAll(f.P(StateDir), 0o700)
 	writeSnapshot(t, f, time.Now().Add(-30*time.Second))
+	logread.WriteStatus(f.P(ReaderStatusPath), logread.Status{At: time.Now().Unix(), Readers: []logread.ReaderStatus{{Name: "ssh", OK: true}, {Name: "oom", OK: true}}})
 
 	f.out.Reset()
 	if !f.Doctor(context.Background()) {

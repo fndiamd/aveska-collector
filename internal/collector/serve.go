@@ -3,6 +3,7 @@ package collector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -40,6 +41,9 @@ type Config struct {
 	Readers []logread.Reader
 	// ReaderTimeout bounds one reader per sample.
 	ReaderTimeout time.Duration
+	// ReaderStatus, when set, receives the outcome of the readers after
+	// every sample, for doctor.
+	ReaderStatus func(logread.Status)
 	// Events, when set, delivers queued events every EventInterval.
 	Events        EventSender
 	EventInterval time.Duration
@@ -162,6 +166,12 @@ func (s *Server) deliverEvents(ctx context.Context) {
 // returns, so it never races with itself or with the snapshot.
 func (s *Server) readLogs(ctx context.Context, st *store.Store, now time.Time, snap *contract.Snapshot) {
 	var evs []contract.Event
+	status := logread.Status{At: now.Unix()}
+	defer func() {
+		if s.cfg.ReaderStatus != nil {
+			s.cfg.ReaderStatus(status)
+		}
+	}()
 	for _, r := range s.cfg.Readers {
 		name := r.Name()
 		s.mu.Lock()
@@ -170,6 +180,7 @@ func (s *Server) readLogs(ctx context.Context, st *store.Store, now time.Time, s
 		s.mu.Unlock()
 		if busy {
 			s.cfg.Log.Warn("log reader still busy, skipped", "reader", name)
+			status.Readers = append(status.Readers, logread.NewReaderStatus(name, errors.New("masih membaca dari sampel sebelumnya")))
 			continue
 		}
 		type result struct {
@@ -201,6 +212,10 @@ func (s *Server) readLogs(ctx context.Context, st *store.Store, now time.Time, s
 		}
 		merge(snap, &res.part)
 		evs = append(evs, res.evs...)
+		status.Readers = append(status.Readers, logread.NewReaderStatus(name, res.err))
+		if n, ok := r.(logread.Noter); ok && res.err == nil {
+			status.Notes = append(status.Notes, n.Notes()...)
+		}
 		switch {
 		case res.err != nil && !s.failing[name]:
 			s.cfg.Log.Warn("log reader failed", "reader", name, "err", res.err)

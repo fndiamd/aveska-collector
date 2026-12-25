@@ -59,6 +59,11 @@ func NewResolver(resolve func() (string, error), start *Position) *Tailer {
 // Position returns where the last Read stopped.
 func (t *Tailer) Position() Position { return t.pos }
 
+// Started reports whether the position is worth storing: a file was opened,
+// or the file did not exist yet, so the one that appears later is read from
+// its first line.
+func (t *Tailer) Started() bool { return t.known }
+
 // Close releases the open file.
 func (t *Tailer) Close() error {
 	if t.f == nil {
@@ -85,16 +90,29 @@ func (t *Tailer) Read(line func([]byte)) (bool, error) {
 	}
 	budget := t.MaxBytes
 	path, err := t.Resolve()
-	if err != nil {
+	if err == nil {
+		var fi os.FileInfo
+		if fi, err = os.Stat(path); err == nil {
+			return t.read(path, inode(fi), budget, line)
+		}
+	}
+	if errors.Is(err, os.ErrNotExist) && t.f == nil && !t.known {
+		// Not created yet: whatever appears later is new.
+		t.pos, t.known = Position{}, true
+	}
+	if t.f != nil && errors.Is(err, os.ErrNotExist) {
+		// Rotated away without a successor yet: finish the old file.
+		_, eof, rerr := t.readFrom(line, budget, true)
+		if rerr == nil && eof {
+			t.Close()
+			t.pos = Position{}
+		}
 		return false, err
 	}
-	fi, err := os.Stat(path)
-	if err != nil {
-		t.Close()
-		return false, err
-	}
-	ino := inode(fi)
+	return false, err
+}
 
+func (t *Tailer) read(path string, ino uint64, budget int64, line func([]byte)) (bool, error) {
 	if t.f != nil && t.pos.Inode != ino {
 		// Rotated: finish the old file, including a last line without
 		// newline, before moving on.

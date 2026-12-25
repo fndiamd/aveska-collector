@@ -39,6 +39,9 @@ const usage = `pemakaian:
   sudo aveska watcher add <url> --token-stdin [--dry-run]
   sudo aveska watcher list
   sudo aveska watcher remove <url> [--dry-run]
+  sudo aveska app add <nama> --path <folder> --type laravel|wordpress [--php-log PATH] [--dry-run]
+  aveska app list
+  sudo aveska app remove <nama> [--dry-run]
   aveska version`
 
 func main() {
@@ -74,6 +77,8 @@ func run(args []string, env lookupEnv, stdout, stderr io.Writer) int {
 		return runKey(args[1:], stdout, stderr)
 	case "watcher":
 		return runWatcher(args[1:], stdout, stderr)
+	case "app":
+		return runApp(args[1:], stdout, stderr)
 	case "doctor":
 		return runDoctor(args[1:], stdout, stderr)
 	}
@@ -142,6 +147,7 @@ func readers(cfg config.Config) []logread.Reader {
 	return []logread.Reader{
 		&logread.SSH{Journal: j, SelfUser: install.User},
 		&logread.OOM{Journal: j},
+		&logread.Apps{Apps: cfg.Apps},
 	}
 }
 
