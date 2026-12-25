@@ -132,7 +132,7 @@ Font Figtree dibundel sebagai aset. Pakai gaya desainnya saja; jangan memakai lo
 - **HP baru.** Konfigurasi pulih tanpa host key dan private key. Setiap VPS meminta persetujuan sidik jari host seperti saat menambah VPS, dan menampilkan `sudo aveska key add "..."` untuk key HP baru.
 - **Status.** `GET /v1/state` disimpan di database. Kalau watcher tidak terjangkau, data terakhir dipakai beserta umurnya; kegagalan watcher tidak menghentikan pembacaan SSH.
 - **Token VPS.** Detail VPS → Hubungkan ke watcher memanggil `POST /v1/servers/{id}/token` dan menampilkan sekali `sudo aveska watcher add <alamat> --token-stdin` beserta tokennya, dengan Salin dan Bagikan. Token tidak disimpan di HP.
-- **Alert.** Daftar dari `GET /v1/alerts` dengan halaman berikutnya lewat `nextBefore`; mute 30 menit, 2 jam, 1 hari, atau bunyikan lagi. `409` berarti alert sudah pulih dan daftar dimuat ulang.
+- **Alert.** Daftar dari `GET /v1/alerts` dengan halaman berikutnya lewat `nextBefore`; bisukan 30 menit atau bunyikan lagi. `409` berarti alert sudah pulih dan daftar dimuat ulang.
 - **Riwayat app.** Detail app menampilkan uptime dan waktu respons 24 jam, 7 hari, dan 30 hari dari `GET /v1/apps/{id}/history`.
 - **Tanpa watcher.** Semua layar SSH tetap jalan. Alert, riwayat uptime, dan token VPS menampilkan ajakan memasang watcher.
 
@@ -141,6 +141,7 @@ Font Figtree dibundel sebagai aset. Pakai gaya desainnya saja; jangan memakai lo
 - Minta izin saat pengguna mengaktifkan push, bukan saat pertama dibuka.
 - Pisahkan channel Android `critical` (Alert kritis) dan `default` (Alert lain). Channel dibuat di `MainActivity` sebelum pesan pertama.
 - Ketukan notifikasi membuka detail terkait, setelah biometrik kalau aktif. Data push dijelaskan di `02-kontrak-data.md`.
+- Push mendaftar dengan Firebase Installation ID (`register()` dan `onRegistered`, diaktifkan di `AndroidManifest.xml`), karena token FCM sudah deprecated. ID itu dikirim lewat `PUT /v1/device/push` dan dikirim ulang setiap kali berubah.
 - Konfigurasi Firebase dibaca dari `--dart-define-from-file=firebase.local.json` (file tidak di-commit; dibuat dengan `dart run tool/firebase_env.dart`). APK tanpa nilai itu berjalan tanpa push, dan switch Notifikasi HP menjelaskannya.
 - Switch Telegram di Setelan mengubah `notify.telegram` di konfigurasi watcher: nyala berarti setiap alert juga ke Telegram, mati berarti Telegram hanya saat push tidak sampai.
 - Kirim notifikasi uji memanggil `POST /v1/test-notification`.
