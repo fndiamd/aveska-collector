@@ -149,7 +149,8 @@ heartbeat() {
 }
 wait_watcher() {
 	for _ in $(seq 30); do
-		c sh -c 'exec 3<>/dev/tcp/127.0.0.1/8080' 2>/dev/null && return 0
+		# Any HTTP answer counts; /healthz may still be 503 right after start.
+		c curl -s -o /dev/null --max-time 2 http://127.0.0.1:8080/healthz && return 0
 		sleep 1
 	done
 	fail "watcher does not listen on 8080"
