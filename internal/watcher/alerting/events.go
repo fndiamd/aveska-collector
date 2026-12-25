@@ -3,6 +3,7 @@ package alerting
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/fndiamd/aveska-collector/internal/contract"
@@ -27,8 +28,14 @@ var oneShot = map[string]bool{
 	RuleAppErrorNew:    true,
 }
 
+// str returns a text field of an event on one line, cut to 300 runes, so a
+// message stays well inside Telegram's limit.
 func str(data map[string]any, key string) string {
 	s, _ := data[key].(string)
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 300 {
+		s = string(r[:300]) + "…"
+	}
 	return s
 }
 

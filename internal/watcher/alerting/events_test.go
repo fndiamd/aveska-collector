@@ -2,6 +2,7 @@ package alerting
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,5 +122,16 @@ func TestAppErrorNewTargetsLinkedApp(t *testing.T) {
 	h.expect("[PERINGATAN] Error baru di worker (db-prod-1): Error\nx")
 	if as := h.alertsOf(RuleAppErrorNew); as[0].TargetType != TargetServer || as[0].Subject != "worker:ffffffffffff" {
 		t.Fatalf("server alert %+v", as[0])
+	}
+}
+
+func TestEventTextIsCut(t *testing.T) {
+	h := newHarness(t, -time.Hour)
+	h.clock.set(0)
+	long := strings.Repeat("x", 5000)
+	h.event(contract.EventAppErrorNew, `{"app":"shop","fingerprint":"f1","type":"Error","message":"line one\nline two `+long+`"}`)
+	msgs := h.messages()
+	if len(msgs) != 1 || len(msgs[0]) > 600 || strings.Contains(msgs[0], "one\nline") {
+		t.Fatalf("message %d bytes: %.80q", len(msgs[0]), msgs[0])
 	}
 }

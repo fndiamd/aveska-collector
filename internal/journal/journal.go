@@ -49,7 +49,13 @@ type Reader interface {
 type Journalctl struct {
 	// Path defaults to "journalctl".
 	Path string
+	// Timeout bounds one run; DefaultTimeout when zero.
+	Timeout time.Duration
 }
+
+// DefaultTimeout stops a journalctl that hangs, so a reader never stays
+// busy for good.
+const DefaultTimeout = time.Minute
 
 func (j Journalctl) path() string {
 	if j.Path == "" {
@@ -82,7 +88,11 @@ func (j Journalctl) Last(ctx context.Context, matches []string) (Entry, bool, er
 }
 
 func (j Journalctl) run(ctx context.Context, args []string, max int) ([]Entry, error) {
-	ctx, cancel := context.WithCancel(ctx)
+	timeout := j.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, j.path(), args...)
 	cmd.Env = []string{"LANG=C", "SYSTEMD_COLORS=0", "SYSTEMD_PAGER="}

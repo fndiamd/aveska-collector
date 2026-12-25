@@ -102,3 +102,16 @@ func TestJournalctlFailure(t *testing.T) {
 		t.Fatal("missing binary not reported")
 	}
 }
+
+func TestJournalctlTimeout(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "journalctl")
+	os.WriteFile(p, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700)
+	start := time.Now()
+	if _, err := (Journalctl{Path: p, Timeout: 200 * time.Millisecond}).Read(context.Background(), Query{}); err == nil {
+		t.Fatal("hung journalctl not reported")
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("waited %v", d)
+	}
+}
