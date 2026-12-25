@@ -189,10 +189,21 @@ satu sumber sampai selesai sebelum pindah. Sensor data sebelum disimpan dan
 uji rotasi log. Lonjakan trafik terakhir, karena butuh data pembanding.
 ```
 
-- [ ] Log dari `sshd` dan `sshd-session` terbaca
-- [ ] Error yang sama menjadi satu kelompok dan data sensitif tersensor
-- [ ] Log besar tidak menaikkan CPU secara berarti
-- [ ] Lonjakan trafik diuji dengan log buatan, bukan menyerang server
+- [x] Log dari `sshd` dan `sshd-session` terbaca
+- [x] Error yang sama menjadi satu kelompok dan data sensitif tersensor
+- [x] Log besar tidak menaikkan CPU secara berarti
+- [x] Lonjakan trafik diuji dengan log buatan, bukan menyerang server
+
+Sumber dikerjakan berurutan: login SSH, OOM, error app dengan tanda queue dan scheduler, nginx, lalu lonjakan trafik. journald dibaca lewat `journalctl -o json` dengan cursor; file log lewat `internal/logtail` yang menyimpan inode, posisi, dan checksum 256 byte pertama, lalu menangani rotasi, truncate, file yang belum ada, dan baris yang belum selesai (`logtail_test.go`). Kejadian dikirim ke watcher lewat antrean event di SQLite (`internal/events`), dan watcher menilai aturan login IP baru, lonjakan login gagal, OOM, error app baru, queue dan scheduler, 5xx, serta lonjakan trafik (`internal/watcher/alerting`).
+
+Bukti per kriteria:
+
+- Tes integrasi CI (`test/integration/run.sh`, Ubuntu 24.04 bersystemd): login `deploy` sungguhan dan tiga login gagal dengan key asing terbaca dari journald; entri `sshd-session` ditulis ke journal yang sama dengan `logger`, karena OpenSSH 9.6 di Ubuntu 24.04 belum memisahkan prosesnya. Fixture log lama dan baru ada di `internal/logread/testdata/ssh-*.txt`.
+- `internal/applog`: pesan yang hanya beda angka, UUID, atau nilai dalam kutip mendapat fingerprint sama; email, token, password, dan query string disensor sebelum disimpan, dan stack trace tidak disimpan. Tes integrasi menulis error Laravel berisi email lalu memastikan `errors portal` mengembalikan satu kelompok dengan `[email]`.
+- Setiap file dibaca maksimal 4 MB per sampel. `BenchmarkNginxReaderBudget` memproses satu jatah penuh, SQLite termasuk, dalam sekitar 61 ms di laptop pengembang, jadi sekitar 0,1% satu core per menit pada log tersibuk; parser Laravel sekitar 49 MB/s. Pemakaian di VPS sungguhan dicek dengan `doctor` (`08-tugas-pemilik.md`).
+- `TestTrafficSpikeFromSyntheticLog` menulis access log buatan seminggu (2 request per menit) lalu ledakan 6.500 request; baseline baru muncul setelah 7 hari dan ledakan memenuhi syarat aturan. `internal/watcher/alerting/traffic_test.go` menguji batas 5x dan 1.000 per menit.
+
+Aplikasi menampilkan bagian Trafik 1 jam dan IP gagal terbanyak di detail VPS; alert baru memakai bentuk alert yang sudah ada.
 
 ## Tahap 10: Rilis dan uji lapangan
 

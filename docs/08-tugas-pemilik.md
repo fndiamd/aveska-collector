@@ -36,6 +36,11 @@ Bisa disiapkan kapan saja sebelum uji akhir.
 | 8 | Matikan VPS percobaan P1 dari panel provider (atau `sudo poweroff`), tunggu 4 menit, buka aplikasi, lalu nyalakan lagi dari panel | Tangkapan layar kartu dan detail VPS dengan kondisi terakhir dari watcher dan umurnya |
 | 8 | Di HP kedua atau setelah instal ulang: buat key baru, Pasang watcher dengan kode baru, pilih Pakai konfigurasi watcher, lalu jalankan `sudo aveska key add` yang ditampilkan dan setujui sidik jari host | Tangkapan layar daftar VPS dan app yang pulih |
 | 8 | Hapus watcher dari aplikasi (Setelan → Watcher → Putuskan) | Konfirmasi data VPS tetap tampil lewat SSH |
+| 9 | Pasang collector rilis Tahap 9 di P1, tunggu 2 menit, jalankan `sudo aveska doctor` | Baris `login SSH (journald) terbaca`, `OOM (journald kernel) terbaca`, dan `access log nginx` |
+| 9 | Login SSH ke P1 dari jaringan lain (misalnya hotspot HP) dengan user selain `aveska` | Konfirmasi alert `[PENTING] Login SSH ... dari IP baru` masuk, dan login kedua dari IP itu tidak mengirim alert lagi |
+| 9 | Kalau ada app Laravel atau WordPress di P1: `sudo aveska app add <nama> --path <folder> --type laravel|wordpress`, jalankan perintah `setfacl` dari `doctor` bila diminta, lalu isi `collectorApp` app itu di aplikasi | Output `aveska app list` dan tangkapan layar jumlah error di detail app |
+| 9 | Untuk app Laravel: pasang tanda queue dan scheduler dari `03-collector.md`, lalu matikan worker queue 6 menit | Konfirmasi alert `[PERINGATAN] Queue ... berhenti` dan `[PULIH]` saat worker jalan lagi |
+| 9 | Setelah collector jalan sehari dengan trafik nginx normal | Output `sudo aveska doctor` (baris CPU) dan tangkapan layar bagian Trafik 1 jam |
 
 ## Tahap berikutnya
 
