@@ -113,7 +113,12 @@ func serve(args []string, stderr io.Writer) int {
 		sender = events.New(cfg.Watchers, nil, log)
 	}
 	srv := collector.NewServer(collector.Config{
-		Readers:  readers(cfg),
+		Readers: readers(cfg),
+		ReaderStatus: func(st logread.Status) {
+			if err := logread.WriteStatus(filepath.Join(filepath.Dir(*dbPath), logread.StatusFile), st); err != nil {
+				log.Warn("write reader status", "err", err)
+			}
+		},
 		Events:   sender,
 		Interval: *interval,
 		Open: func(ctx context.Context) (collector.Saver, error) {

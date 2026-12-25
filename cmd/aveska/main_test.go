@@ -12,6 +12,7 @@ import (
 
 	"github.com/fndiamd/aveska-collector/internal/buildinfo"
 	"github.com/fndiamd/aveska-collector/internal/contracttest"
+	"github.com/fndiamd/aveska-collector/internal/logread"
 )
 
 func noEnv(string) (string, bool) { return "", false }
@@ -131,4 +132,19 @@ func TestServeAndQuery(t *testing.T) {
 		t.Errorf("cpu or ram missing after two samples: %s", snap)
 	}
 	contracttest.AssertShape(t, q("history cpu 1h"), "history.json")
+
+	// doctor reads what the log readers did from the state folder.
+	st, err := logread.ReadStatus(filepath.Join(dir, logread.StatusFile))
+	if err != nil {
+		t.Fatalf("reader status not written: %v", err)
+	}
+	names := map[string]bool{}
+	for _, r := range st.Readers {
+		names[r.Name] = true
+	}
+	for _, want := range []string{"ssh", "oom", "apps", "nginx"} {
+		if !names[want] {
+			t.Errorf("reader %s missing from %+v", want, st.Readers)
+		}
+	}
 }
