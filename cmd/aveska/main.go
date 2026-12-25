@@ -141,6 +141,7 @@ func readers(cfg config.Config) []logread.Reader {
 	j := journal.Journalctl{}
 	return []logread.Reader{
 		&logread.SSH{Journal: j, SelfUser: install.User},
+		&logread.OOM{Journal: j},
 	}
 }
 

@@ -74,6 +74,20 @@ func (e *Engine) OnEvent(ctx context.Context, serverID string, ev contract.Event
 			Title:      fmt.Sprintf("Lonjakan login SSH gagal di %s", srv.Name),
 			Body:       fmt.Sprintf("%d percobaan gagal dari %s dalam %s.", num(d, "count"), str(d, "ip"), duration(time.Duration(num(d, "windowSec"))*time.Second)),
 		})
+	case contract.EventOOMKill:
+		proc := str(d, "process")
+		if proc == "" {
+			return nil
+		}
+		return v.fireOnce(watchdb.Alert{
+			Rule:       RuleOOMKill,
+			Severity:   SeverityWarning,
+			TargetType: TargetServer,
+			TargetID:   srv.ID,
+			Subject:    fmt.Sprintf("%s:%d", proc, num(d, "pid")),
+			Title:      fmt.Sprintf("Proses %s di %s dimatikan karena RAM habis", proc, srv.Name),
+			Body:       fmt.Sprintf("Kernel mematikan PID %d pukul %s.", num(d, "pid"), v.clock(ev.At)),
+		})
 	}
 	return nil
 }

@@ -96,3 +96,12 @@ func TestUnknownEventIgnored(t *testing.T) {
 	h.event("something_new", `{"x":1}`)
 	h.expect()
 }
+
+func TestOOMKill(t *testing.T) {
+	h := newHarness(t, -time.Hour)
+	h.clock.set(0)
+	h.event(contract.EventOOMKill, `{"process":"php-fpm8.3","pid":48211}`)
+	h.expect("[PERINGATAN] Proses php-fpm8.3 di db-prod-1 dimatikan karena RAM habis\nKernel mematikan PID 48211 pukul 10:00 WIB.")
+	h.event(contract.EventOOMKill, `{"process":"php-fpm8.3","pid":48300}`)
+	h.expect("[PERINGATAN] Proses php-fpm8.3")
+}
