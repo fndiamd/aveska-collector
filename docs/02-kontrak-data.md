@@ -47,7 +47,7 @@ Kode: `unknown_command`, `invalid_argument`, `not_found`, `unavailable`.
 
 Yang dihitung sebagai error: Laravel tingkat `ERROR` ke atas; PHP `Fatal error`, `Parse error`, dan exception yang tidak tertangkap. Warning, notice, dan deprecated diabaikan.
 
-**Trafik.** `traffic` dihitung dari access log nginx untuk 60 menit terakhir, `null` kalau tidak ada access log yang terbaca. `status` berisi jumlah per kelas status. `topIps` dan `topPaths` maksimal 5, terbanyak dulu; path tanpa query string.
+**Trafik.** `traffic` dihitung dari access log nginx untuk 60 menit terakhir, `null` kalau tidak ada access log yang terbaca. `status` berisi jumlah per kelas status. `topIps` dan `topPaths` maksimal 5, terbanyak dulu; path tanpa query string dan dipotong 200 karakter. Keduanya disimpan di memori, jadi setelah collector menyala ulang hanya menghitung sejak saat itu; per menit maksimal 1.000 IP dan 1.000 path diingat.
 
 Polling cukup memakai `snapshot` pada satu koneksi SSH yang tetap terbuka. Data berubah tiap 60 detik, jadi `sampledAt` ditampilkan sebagai waktu data, bukan waktu polling.
 
@@ -68,7 +68,7 @@ Token VPS berbentuk `vps_` diikuti 43 karakter base64url (256 bit acak). Watcher
 
 - `POST /v1/heartbeat` menjawab `204` tanpa isi. Isi dibatasi 256 KB.
 - Watcher memakai waktu terimanya sendiri untuk menilai VPS mati, bukan `sampledAt`. Heartbeat yang terlambat atau dobel tetap menandai VPS hidup, tetapi nilainya hanya dipakai kalau `sampledAt` lebih baru dari yang tersimpan.
-- Heartbeat memuat `traffic` dari access log nginx, `null` kalau tidak ada: jumlah request dan respons 5xx dalam 5 menit terakhir, serta `baselinePerMin`, yaitu rata-rata request per menit pada jam yang sama (UTC) selama 7 hari sebelumnya. `baselinePerMin` bernilai `null` sampai collector punya data 7 hari.
+- Heartbeat memuat `traffic` dari access log nginx, `null` kalau tidak ada: jumlah request dan respons 5xx dalam 5 menit penuh terakhir (menit yang sedang berjalan tidak ikut), serta `baselinePerMin`, yaitu rata-rata request per menit pada jam yang sama (UTC) selama 7 hari sebelumnya. `baselinePerMin` bernilai `null` sampai collector punya data 7 hari.
 - `POST /v1/events` menjawab `204`. Maksimal 100 event per permintaan. `id` 1-64 karakter `[A-Za-z0-9_-]`. Event dengan `type` yang tidak dikenal diabaikan, jadi collector yang lebih baru tetap diterima.
 
 | `type` | `data` | Kapan dikirim |

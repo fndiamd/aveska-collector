@@ -169,6 +169,10 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if t := hb.Traffic; t != nil && (t.Requests5m < 0 || t.Errors5xx5m < 0 || t.Errors5xx5m > t.Requests5m || t.BaselinePerMin != nil && *t.BaselinePerMin < 0) {
+		writeError(w, http.StatusBadRequest, CodeInvalidArgument, "Nilai trafik tidak valid")
+		return
+	}
 	applied, err := h.Store.SaveHeartbeat(r.Context(), id, watchdb.Heartbeat{
 		ReceivedAt: received,
 		SampledAt:  hb.SampledAt,

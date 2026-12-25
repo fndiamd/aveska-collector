@@ -166,7 +166,10 @@ func (e *Engine) OnHeartbeat(ctx context.Context, serverID string, hb *contract.
 		if err := v.judgeServices(srv, hb.Services); err != nil {
 			return err
 		}
-		return v.judgeSigns(srv, hb.SampledAt, hb.Apps)
+		if err := v.judgeSigns(srv, hb.SampledAt, hb.Apps); err != nil {
+			return err
+		}
+		return v.judgeTraffic(srv, hb.Traffic)
 	}
 	return nil
 }

@@ -148,6 +148,7 @@ func readers(cfg config.Config) []logread.Reader {
 		&logread.SSH{Journal: j, SelfUser: install.User},
 		&logread.OOM{Journal: j},
 		&logread.Apps{Apps: cfg.Apps},
+		&logread.Nginx{Paths: cfg.AccessLogPaths(), Optional: cfg.AccessLogs == nil},
 	}
 }
 

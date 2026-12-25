@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/fndiamd/aveska-collector/internal/contract"
@@ -388,10 +389,15 @@ func (s *Store) AddHTTP(ctx context.Context, minutes map[int64]HTTPCounts) error
 
 // HTTPSince sums request counts of minutes starting at or after since.
 func (s *Store) HTTPSince(ctx context.Context, since int64) (HTTPCounts, error) {
+	return s.HTTPBetween(ctx, since, math.MaxInt64)
+}
+
+// HTTPBetween sums request counts of minutes starting in [from, to).
+func (s *Store) HTTPBetween(ctx context.Context, from, to int64) (HTTPCounts, error) {
 	var c HTTPCounts
 	err := s.db.QueryRowContext(ctx,
 		`SELECT COALESCE(SUM(total), 0), COALESCE(SUM(s2), 0), COALESCE(SUM(s3), 0), COALESCE(SUM(s4), 0), COALESCE(SUM(s5), 0)
-		 FROM http_minutes WHERE t >= ?`, since).Scan(&c.Total, &c.S2, &c.S3, &c.S4, &c.S5)
+		 FROM http_minutes WHERE t >= ? AND t < ?`, from, to).Scan(&c.Total, &c.S2, &c.S3, &c.S4, &c.S5)
 	return c, err
 }
 

@@ -76,7 +76,7 @@ func (f *fakeJournal) Last(context.Context, []string) (journal.Entry, bool, erro
 	return f.entries[len(f.entries)-1], true, nil
 }
 
-func openStore(t *testing.T) *store.Store {
+func openStore(t testing.TB) *store.Store {
 	t.Helper()
 	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "metrics.db"))
 	if err != nil {
