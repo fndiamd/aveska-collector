@@ -801,6 +801,69 @@ func TestDoctorWarnsAboutHeavyCollector(t *testing.T) {
 	}
 }
 
+func TestDoctorIgnoresFileCache(t *testing.T) {
+	f := newFake(t)
+	mustInstall(t, f, InstallOptions{Key: newKey(t, "a"), ServicesSet: true})
+	cg := "/sys/fs/cgroup/system.slice/aveska.service"
+	os.MkdirAll(f.P(cg), 0o755)
+	f.setFile(cg+"/memory.stat", fmt.Sprintf("anon 1\nfile 2\nactive_file %d\ninactive_file %d\n", 20<<20, 30<<20))
+	f.show = "ControlGroup=/system.slice/aveska.service\nMemoryCurrent=" + strconv.Itoa(62<<20) + "\n"
+	f.out.Reset()
+	f.Doctor(context.Background())
+	if want := "[OK] RAM collector cgroup 12.0 MB"; !strings.Contains(f.out.String(), want) {
+		t.Errorf("lacks %q:\n%s", want, f.out)
+	}
+}
+
+func TestDoctorPackages(t *testing.T) {
+	ctx := context.Background()
+	f := newFake(t)
+	mustInstall(t, f, InstallOptions{Key: newKey(t, "a"), ServicesSet: true})
+	os.MkdirAll(f.P(StateDir), 0o700)
+	now := time.Now()
+	writeSnapshot(t, f, now)
+	doctor := func(want ...string) {
+		t.Helper()
+		f.out.Reset()
+		f.Doctor(ctx)
+		for _, w := range want {
+			if !strings.Contains(f.out.String(), w) {
+				t.Errorf("lacks %q:\n%s", w, f.out)
+			}
+		}
+	}
+	doctor()
+	if strings.Contains(f.out.String(), "paket") {
+		t.Errorf("packages reported without apt-get:\n%s", f.out)
+	}
+
+	os.MkdirAll(f.P("/usr/bin"), 0o755)
+	f.setFile("/usr/bin/apt-get", "")
+	doctor("[PERINGATAN] daftar paket apt kosong", "[PERINGATAN] belum ada hasil cek update paket")
+
+	lists := f.P("/var/lib/apt/lists")
+	os.MkdirAll(lists, 0o755)
+	f.setFile("/var/lib/apt/lists/InRelease", "")
+	save := func(at time.Time) {
+		s, err := store.Open(ctx, f.P(store.DefaultPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		if err := s.SavePackages(ctx, at.Unix(), []byte(fmt.Sprintf(`{"checkedAt":%d,"upgradable":12,"security":3}`, at.Unix()))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(now.Add(-2 * time.Hour))
+	doctor("[OK] daftar paket apt diperbarui", "[OK] update paket: 3 keamanan, 12 total, dicek 2h0m0s lalu")
+
+	old := now.Add(-9 * 24 * time.Hour)
+	os.Chtimes(lists+"/InRelease", old, old)
+	os.Chtimes(lists, old, old)
+	save(now.Add(-20 * time.Hour))
+	doctor("[PERINGATAN] daftar paket apt terakhir diperbarui 9 hari lalu; cek: systemctl status apt-daily.timer", "[PERINGATAN] update paket: 3 keamanan, 12 total, dicek 20h0m0s lalu")
+}
+
 func writeSnapshot(t *testing.T, f *fakeHost, at time.Time) {
 	t.Helper()
 	ctx := context.Background()

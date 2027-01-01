@@ -15,7 +15,7 @@ Aplikasi menjalankan perintah ini sebagai user `aveska`. Hanya daftar ini yang d
 
 | Perintah | Isi | Contoh |
 |---|---|---|
-| `snapshot` | Host, resource, service, keamanan, daftar app | `snapshot.json` |
+| `snapshot` | Host, resource, service, keamanan, update paket, daftar app | `snapshot.json` |
 | `history <metric> <range>` | Data grafik, maksimal 288 titik | `history.json` |
 | `errors <app>` | Kelompok error 24 jam terakhir | `errors.json` |
 | `version` | Versi collector dan kontrak | `version.json` |
@@ -49,6 +49,14 @@ Yang dihitung sebagai error: Laravel tingkat `ERROR` ke atas; PHP `Fatal error`,
 
 **Trafik.** `traffic` dihitung dari access log nginx untuk 60 menit terakhir, `null` kalau tidak ada access log yang terbaca. `status` berisi jumlah per kelas status. `topIps` dan `topPaths` maksimal 5, terbanyak dulu; path tanpa query string dan dipotong 200 karakter. Keduanya disimpan di memori, jadi setelah collector menyala ulang hanya menghitung sejak saat itu; per menit maksimal 1.000 IP dan 1.000 path diingat.
 
+**Update paket.** `packages` adalah hasil simulasi `apt-get` terakhir di Debian dan Ubuntu. Nilainya `null` kalau `apt-get` tidak ada atau cek belum pernah berhasil; collector lama tidak mengirim field ini.
+
+- `checkedAt` adalah waktu cek terakhir yang berhasil. Kalau cek berikutnya gagal, hasil lama tetap dikirim.
+- `listsUpdatedAt` adalah waktu ubah terbaru dari `/var/lib/apt/lists` dan file di dalamnya. Folder ikut dihitung karena apt memberi setiap file tanggal terbitnya, bukan tanggal unduhnya. `null` kalau daftar paket belum pernah diambil, sehingga 0 update tidak berarti apa-apa.
+- `upgradable` menghitung semua paket yang akan dipasang, termasuk paket baru seperti kernel. `security` adalah bagian yang berasal dari sumber `-security`.
+- `securityNames` dan `rebootPackages` maksimal 50 nama, urut abjad. Keduanya `[]` kalau kosong.
+- `rebootRequired` dibaca setiap sampel dari `/run/reboot-required`. Ubuntu membuat file itu; di Debian file itu hanya ada kalau ada paket yang membuatnya, misalnya `unattended-upgrades`.
+
 Polling cukup memakai `snapshot` pada satu koneksi SSH yang tetap terbuka. Data berubah tiap 60 detik, jadi `sampledAt` ditampilkan sebagai waktu data, bukan waktu polling.
 
 ## API watcher
@@ -69,6 +77,7 @@ Token VPS berbentuk `vps_` diikuti 43 karakter base64url (256 bit acak). Watcher
 - `POST /v1/heartbeat` menjawab `204` tanpa isi. Isi dibatasi 256 KB.
 - Watcher memakai waktu terimanya sendiri untuk menilai VPS mati, bukan `sampledAt`. Heartbeat yang terlambat atau dobel tetap menandai VPS hidup, tetapi nilainya hanya dipakai kalau `sampledAt` lebih baru dari yang tersimpan.
 - Heartbeat memuat `traffic` dari access log nginx, `null` kalau tidak ada: jumlah request dan respons 5xx dalam 5 menit penuh terakhir (menit yang sedang berjalan tidak ikut), serta `baselinePerMin`, yaitu rata-rata request per menit pada jam yang sama (UTC) selama 7 hari sebelumnya. `baselinePerMin` bernilai `null` sampai collector punya data 7 hari.
+- Heartbeat memuat `packages` tanpa daftar nama, `null` dengan syarat yang sama seperti di `snapshot`. `checkedAt` harus lebih dari 0, dan `upgradable` serta `security` harus 0 sampai 100.000; selain itu dijawab `400`.
 - `POST /v1/events` menjawab `204`. Maksimal 100 event per permintaan. `id` 1-64 karakter `[A-Za-z0-9_-]`. Event dengan `type` yang tidak dikenal diabaikan, jadi collector yang lebih baru tetap diterima.
 
 | `type` | `data` | Kapan dikirim |
@@ -112,11 +121,13 @@ Token HP berbentuk `dev_` diikuti 43 karakter base64url dan disimpan sebagai has
 
 **Pairing.** `sudo aveska-watcher pair` membuat kode 6 angka yang berlaku 10 menit dan sekali pakai. Kode baru menggantikan kode lama. Setelah 5 kode salah, kode yang aktif dihapus. `POST /v1/pair` dibatasi 20 permintaan per menit untuk semua pengirim. `deviceName` 1-60 karakter. Jawaban berisi `deviceId` (`d` diikuti angka) dan token HP, yang hanya dikirim sekali.
 
-**Konfigurasi.** Sebelum aplikasi menyimpan apa pun, `GET /v1/config` menjawab konfigurasi bawaan dengan `revision: 0`, jam tenang mati, batas 90 dan 80, `notify.telegram` `true`, dan daftar kosong. `PUT /v1/config` menyertakan `revision` terakhir yang diketahui. Kalau sama dengan milik watcher, konfigurasi disimpan dengan `revision` bertambah satu dan dijawab `200` dengan isi tersimpan. Kalau berbeda, watcher menjawab `409` dengan isi sama seperti `GET /v1/config`, jadi perubahan dari HP lain tidak tertimpa. Field yang tidak dikenal watcher ikut disimpan dan dikembalikan apa adanya.
+**Konfigurasi.** Sebelum aplikasi menyimpan apa pun, `GET /v1/config` menjawab konfigurasi bawaan dengan `revision: 0`, jam tenang mati, batas 90 dan 80, `notify.telegram` `true`, pengingat harian nyala pukul 09:00, dan daftar kosong. `PUT /v1/config` menyertakan `revision` terakhir yang diketahui. Kalau sama dengan milik watcher, konfigurasi disimpan dengan `revision` bertambah satu dan dijawab `200` dengan isi tersimpan. Kalau berbeda, watcher menjawab `409` dengan isi sama seperti `GET /v1/config`, jadi perubahan dari HP lain tidak tertimpa. Field yang tidak dikenal watcher ikut disimpan dan dikembalikan apa adanya.
 
-Watcher memeriksa: `v` 1, zona waktu dikenal, jam tenang `HH:MM` dengan mulai dan selesai berbeda, batas RAM dan disk 10-99, id `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` tanpa dobel, setiap `workspaceId` dan `serverId` merujuk ke yang ada, nama 1-80 karakter satu baris, URL app `http` atau `https` tanpa nama pengguna dan password, dan `healthPath` kosong atau diawali `/`. Maksimal 500 workspace, VPS, dan app.
+Watcher memeriksa: `v` 1, zona waktu dikenal, jam tenang `HH:MM` dengan mulai dan selesai berbeda, jam pengingat `HH:MM`, batas RAM dan disk 10-99, id `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` tanpa dobel, setiap `workspaceId` dan `serverId` merujuk ke yang ada, nama 1-80 karakter satu baris, URL app `http` atau `https` tanpa nama pengguna dan password, dan `healthPath` kosong atau diawali `/`. Maksimal 500 workspace, VPS, dan app.
 
 VPS dan app yang hilang dari konfigurasi baru berhenti dipantau: token, status, dan riwayat ceknya dihapus, dan alert aktifnya ditutup tanpa pesan. VPS yang didaftarkan hanya lewat `server token` di terminal tidak tersentuh. Nama VPS di pesan alert mengikuti konfigurasi.
+
+**Pengingat harian.** `remind.daily` menyalakan pengingat untuk alert `warning` yang masih aktif, dan `remind.at` adalah jamnya di `timezone`. Field yang tidak ada berarti `true` dan `"09:00"`.
 
 **Token VPS dari HP.** `POST /v1/servers/{id}/token` hanya untuk id yang ada di konfigurasi tersimpan; selain itu `404`. Token lama langsung tidak berlaku.
 
@@ -126,7 +137,7 @@ VPS dan app yang hilang dari konfigurasi baru berhenti dipantau: token, status, 
 
 **Alert.** `id` berbentuk `al` diikuti angka. Daftar hanya memuat alert `firing` dan `resolved`; alert `pending` belum ditampilkan. `limit` 1-100. `nextBefore` berisi id untuk halaman berikutnya atau `null`. `target.type` adalah `server` atau `app`. Alert service berhenti memakai target `server` dengan nama service di judul. `mutedUntil` bernilai `null` setelah waktunya lewat.
 
-**Mute.** `minutes` 0-10080 (7 hari). Mute hanya menahan pengingat alert `critical`; pesan pulih tetap dikirim. Jawaban `200` berisi `{"v": 1, "alert": {...}}` dengan bentuk satu alert di `alerts.json`. Alert yang sudah pulih dijawab `409`.
+**Mute.** `minutes` 0-10080 (7 hari). Mute menahan pengingat alert `critical`, dan pengingat harian alert `warning` kalau mute masih berlaku pada jam pengingat. Pesan pulih tetap dikirim. Jawaban `200` berisi `{"v": 1, "alert": {...}}` dengan bentuk satu alert di `alerts.json`. Alert yang sudah pulih dijawab `409`.
 
 **Push dan uji.** `PUT /v1/device/push` menerima `{"v": 1, "token": "..."}` dan menjawab `204`; `token: null` menghapusnya. `POST /v1/test-notification` mengantrekan pesan `[TES]` ke Telegram (kalau diatur) dan ke push HP yang meminta (kalau push watcher aktif dan HP sudah mengirim token), lalu menjawab `202`. Kalau keduanya tidak ada, jawabannya `503`.
 
@@ -137,11 +148,11 @@ VPS dan app yang hilang dari konfigurasi baru berhenti dipantau: token, status, 
 | Field | Isi |
 |---|---|
 | `level` | `critical`, `warning`, `resolved`, `summary`, atau `test` |
-| `alertId` | Id alert, kosong untuk ringkasan dan pesan uji |
+| `alertId` | Id alert, kosong untuk ringkasan, pengingat harian, dan pesan uji |
 | `targetType` | `server` atau `app`, kosong tanpa `alertId` |
 | `targetId` | Id VPS atau app di konfigurasi |
 
-Ketukan membuka `/server/{targetId}` atau `/app/{targetId}`, dan `/alerts` kalau `alertId` kosong. Contoh ada di `push.json`.
+Pengingat harian memakai `level` `summary`. Ketukan membuka `/server/{targetId}` atau `/app/{targetId}`, dan `/alerts` kalau `alertId` kosong. Contoh ada di `push.json`.
 
 ## Aturan alert
 
@@ -160,6 +171,8 @@ Ketukan membuka `/server/{targetId}` atau `/app/{targetId}`, dan `/alerts` kalau
 | Lonjakan error 5xx | > 5% dan minimal 20 request dalam 5 menit | `warning` |
 | Lonjakan trafik | > 5x rata-rata jam yang sama 7 hari **dan** > 1.000/menit | `warning` |
 | SSL hampir habis | < 14 hari | `warning` |
+| Update keamanan (`updates_security`) | `security` lebih dari 0 | `warning` |
+| Perlu reboot (`reboot_required`) | `rebootRequired` bernilai `true` | `warning` |
 
 Batas RAM dan disk bisa diubah di aplikasi. Lonjakan trafik baru dinilai setelah ada data 7 hari.
 
@@ -167,7 +180,7 @@ Batas RAM dan disk bisa diubah di aplikasi. Lonjakan trafik baru dinilai setelah
 
 `pending` → `firing` → `resolved`
 
-- Satu alert aktif per aturan dan target. Hanya alert `critical` yang diingatkan ulang, tiap 30 menit selama masih `firing` dan tidak di-mute. Alert lain dikirim sekali.
+- Satu alert aktif per aturan dan target. Hanya alert `critical` yang diingatkan ulang, tiap 30 menit selama masih `firing` dan tidak di-mute. Alert `warning` dikirim sekali, lalu masuk pengingat harian selama belum pulih.
 - `pending` hanya dipakai aturan yang punya durasi, seperti RAM 5 menit. Kalau nilainya turun sebelum durasi habis, alert `pending` dihapus tanpa jejak. Aturan tanpa durasi langsung `firing`.
 - Kirim satu pesan saat pulih. Untuk RAM dan disk, pulih setelah turun 5 poin di bawah batas supaya tidak berulang.
 - Kalau VPS mati, app di VPS itu digabung ke alert VPS. Pesan VPS mati menyebut app di VPS itu. Alert app ditahan sejak VPS-nya terlambat mengirim heartbeat 90 detik, karena cek URL bisa gagal lebih dulu daripada aturan VPS mati. Kalau VPS hidup lagi dan app masih mati, alert app dikirim saat itu. Kalau app pulih bersama VPS, tidak ada pesan app.
@@ -180,6 +193,24 @@ Batas RAM dan disk bisa diubah di aplikasi. Lonjakan trafik baru dinilai setelah
 - Error aplikasi baru dan tanda queue atau scheduler memakai target `app` kalau ada app di konfigurasi dengan `serverId` VPS itu dan `collectorApp` sama dengan nama app di collector. Kalau tidak ada, targetnya `server` dengan nama app di judul.
 - Queue dan scheduler hanya dinilai setelah tandanya pernah terlihat, dengan umur dihitung dari `sampledAt`. Kalau scheduler berhenti, alert queue tidak dikirim karena penyebabnya scheduler. Pulih saat tandanya kembali baru.
 - Lonjakan error 5xx dan lonjakan trafik dinilai dari `traffic` di heartbeat dan pulih saat syaratnya tidak terpenuhi lagi. Lonjakan trafik memakai rata-rata 5 menit terakhir per menit.
+
+- Update keamanan pulih saat `security` kembali 0, dan perlu reboot pulih saat `rebootRequired` kembali `false`. Kalau jumlah update berubah, judul alert diperbarui tanpa pesan baru. Heartbeat tanpa `packages` tidak mengubah apa pun. Cek yang lebih tua dari 48 jam (`sampledAt` dikurangi `checkedAt`) tidak membuka alert baru. Update biasa tidak pernah menjadi alert.
+- Judul alert SSL mengikuti sisa harinya tanpa pesan baru, supaya pengingat harian menyebut angka yang benar.
+
+### Pengingat harian
+
+Sekali sehari pada `remind.at`, watcher mengirim satu pesan `[PENGINGAT] {n} warning masih aktif` dengan satu baris per alert, maksimal 20 baris:
+
+```
+[PENGINGAT] 1 warning masih aktif
+- Disk db-prod-1 mencapai 86% sejak 30 Des 14.10 (2 hari)
+```
+
+- Yang ikut: alert `warning` yang `firing`, sudah pernah dikirim, dan terakhir dikirim minimal 6 jam sebelum jam pengingat. Alert yang baru muncul kurang dari 6 jam sebelumnya ikut mulai hari berikutnya. Alert `critical` dan alert sekali kirim tidak ikut.
+- Alert yang di-mute pada jam pengingat dilewati hari itu.
+- Kalau jam pengingat jatuh di dalam jam tenang, pengingat dikirim saat jam tenang selesai. Kalau saat itu ada alert lain yang tertahan, semuanya menjadi satu `[RINGKASAN]`.
+- Watcher yang mati saat jam pengingat mengirimnya setelah hidup lagi di hari yang sama. Lewat tengah malam, pengingat hari itu tidak disusulkan.
+- Waktu kirim tersimpan per alert dalam transaksi yang sama dengan pesannya, jadi restart tidak mengirim ulang.
 
 ### Jam tenang
 

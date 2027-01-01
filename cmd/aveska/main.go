@@ -23,6 +23,7 @@ import (
 	"github.com/fndiamd/aveska-collector/internal/install"
 	"github.com/fndiamd/aveska-collector/internal/journal"
 	"github.com/fndiamd/aveska-collector/internal/logread"
+	"github.com/fndiamd/aveska-collector/internal/packages"
 	"github.com/fndiamd/aveska-collector/internal/query"
 	"github.com/fndiamd/aveska-collector/internal/store"
 )
@@ -119,6 +120,7 @@ func serve(args []string, stderr io.Writer) int {
 				log.Warn("write reader status", "err", err)
 			}
 		},
+		Packages: packages.New(packages.Config{Log: log}),
 		Events:   sender,
 		Interval: *interval,
 		Open: func(ctx context.Context) (collector.Saver, error) {

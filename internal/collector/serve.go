@@ -12,6 +12,7 @@ import (
 	"github.com/fndiamd/aveska-collector/internal/contract"
 	"github.com/fndiamd/aveska-collector/internal/events"
 	"github.com/fndiamd/aveska-collector/internal/logread"
+	"github.com/fndiamd/aveska-collector/internal/packages"
 	"github.com/fndiamd/aveska-collector/internal/store"
 )
 
@@ -44,9 +45,19 @@ type Config struct {
 	// ReaderStatus, when set, receives the outcome of the readers after
 	// every sample, for doctor.
 	ReaderStatus func(logread.Status)
+	// Packages, when set, reports pending package updates.
+	Packages PackageSource
 	// Events, when set, delivers queued events every EventInterval.
 	Events        EventSender
 	EventInterval time.Duration
+}
+
+// PackageSource returns the last known package state every sample without
+// blocking on the package manager. Wait blocks until background work that
+// uses the store has ended.
+type PackageSource interface {
+	Poll(ctx context.Context, st packages.Store, now time.Time) *contract.Packages
+	Wait()
 }
 
 // EventSender delivers the event queue to the watchers.
@@ -106,6 +117,9 @@ func (s *Server) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer func() {
 		wg.Wait()
+		if s.cfg.Packages != nil {
+			s.cfg.Packages.Wait()
+		}
 		s.mu.Lock()
 		if s.st != nil {
 			s.st.Close()
@@ -264,6 +278,14 @@ func (s *Server) Tick(ctx context.Context) {
 	s.mu.Unlock()
 	if ls, ok := st.(*store.Store); ok && len(s.cfg.Readers) > 0 {
 		s.readLogs(ctx, ls, now, &snap)
+	}
+
+	if s.cfg.Packages != nil {
+		var ps packages.Store
+		if ls, ok := st.(*store.Store); ok {
+			ps = ls
+		}
+		snap.Packages = s.cfg.Packages.Poll(ctx, ps, now)
 	}
 
 	s.mu.Lock()

@@ -39,7 +39,7 @@ type Store struct {
 	db *sql.DB
 }
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 var migrations = []string{
 	`CREATE TABLE samples (
@@ -118,6 +118,13 @@ var migrations = []string{
 		s3 INTEGER NOT NULL,
 		s4 INTEGER NOT NULL,
 		s5 INTEGER NOT NULL
+	);`,
+
+	// Tahap 11: the last package check.
+	`CREATE TABLE packages (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		checked_at INTEGER NOT NULL,
+		body TEXT NOT NULL
 	);`,
 }
 
@@ -232,6 +239,28 @@ func (s *Store) Latest(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 	return []byte(snap), nil
+}
+
+// SavePackages replaces the last package check.
+func (s *Store) SavePackages(ctx context.Context, checkedAt int64, body []byte) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO packages (id, checked_at, body) VALUES (1, ?, ?)
+		 ON CONFLICT (id) DO UPDATE SET checked_at = excluded.checked_at, body = excluded.body`,
+		checkedAt, string(body))
+	return err
+}
+
+// Packages returns the last package check, or ErrNoData before the first.
+func (s *Store) Packages(ctx context.Context) ([]byte, error) {
+	var body string
+	err := s.db.QueryRowContext(ctx, `SELECT body FROM packages WHERE id = 1`).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNoData
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []byte(body), nil
 }
 
 // Prune deletes samples older than before and returns how many were removed.

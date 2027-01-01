@@ -46,6 +46,9 @@ Bisa disiapkan kapan saja sebelum uji akhir.
 | 10 | Pasang APK rilis versi berikutnya di atas versi sebelumnya tanpa uninstall | Konfirmasi data dan key tetap ada |
 | 10 | Perbarui collector di P1 dan watcher di P2 ke v0.3.0 dengan mengulang `install` (`11-panduan-collector.md` bagian Perbarui, `07-panduan-watcher.md`) | Output `sudo aveska doctor` dan `sudo aveska-watcher doctor` setelah pembaruan, dan konfirmasi riwayat grafik masih ada |
 | 10 | Jalankan daftar uji lapangan di bawah | Isian kolom Hasil |
+| 11 | Perbarui watcher di P2 lalu collector di P1. Tunggu 3 menit, lalu buka detail P1 di aplikasi | Output `sudo aveska doctor` (baris update paket dan RAM) dan tangkapan layar bagian Pembaruan sistem |
+| 11 | Kalau P1 punya update keamanan: pasang sendiri dengan `sudo apt update && sudo apt upgrade`, lalu reboot kalau diminta | Konfirmasi alert `update keamanan menunggu` dan `perlu reboot` masuk lalu `[PULIH]` |
+| 12 | Biarkan satu warning aktif melewati jam pengingat, misalnya dengan menurunkan batas disk | Konfirmasi satu pesan `[PENGINGAT]` per hari pada jam yang dipilih |
 
 ## Daftar uji lapangan
 

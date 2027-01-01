@@ -48,6 +48,7 @@ sudo aveska app remove <nama>
 | OOM | journald kernel | |
 | Trafik | access log nginx | Status, jumlah, IP dan path teratas |
 | Error | `laravel.log`, log PHP-FPM, `debug.log` WordPress | Dikelompokkan |
+| Update paket | simulasi `apt-get -s dist-upgrade`, `/var/lib/apt/lists`, `/run/reboot-required` | Hanya dilaporkan, tidak pernah dipasang |
 
 Installer menawarkan service yang ditemukan, seperti nginx, php-fpm, mysql, mariadb, redis, dan supervisor. Admin memilih.
 
@@ -114,6 +115,21 @@ sudo setfacl -d -m u:aveska:rX /var/www/portal/storage/logs
 ```
 
 `doctor` membaca hasil itu dari `/var/lib/aveska/readers.json`, yang ditulis collector setiap sampel sebagai user `aveska`, jadi hasilnya sama dengan yang dialami collector.
+
+## Update paket
+
+Collector tidak pernah menjalankan `apt update`, `apt upgrade`, atau reboot. `internal/packages` menjalankan simulasi ini di latar belakang, di luar siklus sampel:
+
+```
+LANG=C LC_ALL=C apt-get -s -o Debug::NoLocking=true -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= dist-upgrade
+```
+
+- `-s` berjalan tanpa root dan tidak mengubah apa pun. Cache paket dibangun di memori, karena unit collector tidak bisa menulis `/var/cache/apt`.
+- Cek pertama 2 menit setelah `serve` mulai, lalu tiap 6 jam, dan di sampel berikutnya setelah daftar paket berubah. Cek yang gagal diulang setelah 1 jam.
+- Batas waktu 60 detik dan keluaran maksimal 2 MB. Cek yang gagal menyimpan hasil lama; log hanya ditulis saat mulai gagal dan saat pulih.
+- Hasil terakhir disimpan di tabel `packages` di `metrics.db`, jadi restart tidak mengosongkannya.
+- Biaya terukur di Ubuntu 26.04 dengan daftar paket 172 MB: 26 detik dengan `MemoryHigh=64M`, sekitar 14 detik CPU dan RSS 73 MB selama cek. Dengan jadwal tiap 6 jam, itu sekitar 0,07% satu core.
+- `doctor` menampilkan hasil cek terakhir dan umur daftar paket, dengan peringatan kalau daftarnya lebih tua dari 7 hari, misalnya karena `apt-daily.timer` mati. Angka RAM cgroup di `doctor` tidak menghitung cache file, karena kernel membebaskannya saat dibutuhkan.
 
 ## Queue dan scheduler Laravel
 
@@ -183,5 +199,6 @@ Sesuaikan grup kalau distro tidak punya `adm`.
 - Counter jaringan reset, log dirotasi, disk penuh, dan database terkunci.
 - `query` menolak `status; id`, `$(id)`, baris baru, argumen berlebih, dan nama app tak dikenal.
 - Hasil JSON cocok dengan `contracts/`.
+- Keluaran `apt-get -s` dari Ubuntu 24.04 dan Debian 12 memakai fixture; `apt-get` yang hilang, gagal, atau macet tidak menahan sampel.
 - Key bertipe salah, dobel, atau berisi baris baru ditolak.
 - Tes integrasi: key HP tidak bisa membuka shell, SFTP, atau port forwarding.

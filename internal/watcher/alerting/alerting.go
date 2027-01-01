@@ -169,7 +169,10 @@ func (e *Engine) OnHeartbeat(ctx context.Context, serverID string, hb *contract.
 		if err := v.judgeSigns(srv, hb.SampledAt, hb.Apps); err != nil {
 			return err
 		}
-		return v.judgeTraffic(srv, hb.Traffic)
+		if err := v.judgeTraffic(srv, hb.Traffic); err != nil {
+			return err
+		}
+		return v.judgePackages(srv, hb.SampledAt, hb.Packages)
 	}
 	return nil
 }
@@ -220,7 +223,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 		}
 	}
 	if !inGrace {
-		errs = append(errs, v.releaseHeld(), v.closeReleased(), v.remind(servers))
+		errs = append(errs, v.releaseHeld(), v.closeReleased(), v.remind(servers), v.remindDaily())
 	}
 	if now.Sub(e.lastPruned) >= PruneEvery {
 		if err := e.st.Prune(ctx, now); err != nil {
@@ -232,8 +235,13 @@ func (e *Engine) Tick(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (v eval) apply(c watchdb.Change) error {
-	if c.Message != "" {
+// apply writes changes, and the messages they carry, in one transaction.
+func (v eval) apply(changes ...watchdb.Change) error {
+	for i := range changes {
+		c := &changes[i]
+		if c.Message == "" {
+			continue
+		}
 		c.Push = v.push
 		switch {
 		case v.push && v.noTelegram:
@@ -244,12 +252,14 @@ func (v eval) apply(c watchdb.Change) error {
 			c.Telegram = watchdb.TelegramSend
 		}
 	}
-	if _, err := v.st.Apply(v.ctx, c); err != nil {
+	if err := v.st.ApplyAll(v.ctx, changes); err != nil {
 		return err
 	}
-	if c.Message != "" {
-		v.log.Info("alert", "rule", c.Alert.Rule, "target", c.Alert.TargetID, "subject", c.Alert.Subject, "status", c.Alert.Status)
-		v.wake()
+	for _, c := range changes {
+		if c.Message != "" {
+			v.log.Info("alert", "rule", c.Alert.Rule, "target", c.Alert.TargetID, "subject", c.Alert.Subject, "status", c.Alert.Status, "level", c.Level)
+			v.wake()
+		}
 	}
 	return nil
 }
@@ -608,7 +618,7 @@ func (v eval) judgeSSL(app wconfig.App, r watchdb.CheckResult) error {
 	exp := *r.SSLExpiresAt
 	left := time.Unix(exp, 0).Sub(v.now)
 	switch {
-	case left < SSLWarnBefore && a == nil:
+	case left < SSLWarnBefore:
 		when := fmt.Sprintf("habis dalam %d hari", int(left/(24*time.Hour)))
 		switch {
 		case left <= 0:
@@ -616,13 +626,19 @@ func (v eval) judgeSSL(app wconfig.App, r watchdb.CheckResult) error {
 		case left < 24*time.Hour:
 			when = "habis kurang dari 1 hari lagi"
 		}
+		title := fmt.Sprintf("Sertifikat SSL %s %s", app.Name, when)
+		body := fmt.Sprintf("Berlaku sampai %s.", v.date(exp))
+		if a != nil {
+			// The daily reminder repeats the title, so the days must be right.
+			return v.retitle(*a, title, body)
+		}
 		return v.fire(watchdb.Alert{
 			Rule:       RuleSSLExpiring,
 			Severity:   SeverityWarning,
 			TargetType: TargetApp,
 			TargetID:   app.ID,
-			Title:      fmt.Sprintf("Sertifikat SSL %s %s", app.Name, when),
-			Body:       fmt.Sprintf("Berlaku sampai %s.", v.date(exp)),
+			Title:      title,
+			Body:       body,
 		})
 	case left >= SSLWarnBefore && a != nil:
 		return v.resolve(*a, fmt.Sprintf("Sertifikat SSL %s sudah diperbarui, berlaku sampai %s.", app.Name, v.date(exp)))
@@ -655,6 +671,13 @@ func (v eval) releaseHeld() error {
 	if len(due) == 0 {
 		return nil
 	}
+	// A reminder due at the same moment, such as one quiet hours held back,
+	// joins the summary instead of following as a second message.
+	reminders, err := v.dueReminders()
+	if err != nil {
+		return err
+	}
+	due = append(due, reminders...)
 	text := message(due[0].Severity, due[0].Title, due[0].Body)
 	level := due[0].Severity
 	if len(due) > 1 {
@@ -665,17 +688,7 @@ func (v eval) releaseHeld() error {
 		}
 		text = strings.Join(lines, "\n")
 	}
-	for i, a := range due {
-		a.NotifiedAt = ptr(v.now.Unix())
-		c := watchdb.Change{Alert: a}
-		if i == 0 {
-			c.Message, c.Level, c.Now = text, level, v.now.Unix()
-		}
-		if err := v.apply(c); err != nil {
-			return err
-		}
-	}
-	return nil
+	return v.notifyAll(due, text, level)
 }
 
 // remind repeats critical alerts that were sent, are still firing, and are

@@ -13,6 +13,7 @@ type Snapshot struct {
 	Services  []Service `json:"services"`
 	Security  Security  `json:"security"`
 	Traffic   *Traffic  `json:"traffic"`
+	Packages  *Packages `json:"packages"`
 	Apps      []App     `json:"apps"`
 
 	// HeartbeatTraffic is sent to watchers but not stored in the snapshot.
@@ -96,6 +97,21 @@ type PathCount struct {
 	Count int64  `json:"count"`
 }
 
+// Packages reports pending package updates. Nil means the distribution has no
+// apt-get or no check has worked yet.
+type Packages struct {
+	Manager   string `json:"manager"`
+	CheckedAt int64  `json:"checkedAt"`
+	// ListsUpdatedAt is when the package lists last changed; nil when there
+	// are none, so zero updates says nothing.
+	ListsUpdatedAt *int64   `json:"listsUpdatedAt"`
+	Upgradable     int      `json:"upgradable"`
+	Security       int      `json:"security"`
+	SecurityNames  []string `json:"securityNames"`
+	RebootRequired bool     `json:"rebootRequired"`
+	RebootPackages []string `json:"rebootPackages"`
+}
+
 // App is a web application registered with the collector.
 type App struct {
 	Name            string `json:"name"`
@@ -170,6 +186,7 @@ type Heartbeat struct {
 	Resources HeartbeatResources `json:"resources"`
 	Services  []Service          `json:"services"`
 	Traffic   *HeartbeatTraffic  `json:"traffic"`
+	Packages  *HeartbeatPackages `json:"packages"`
 	Apps      []HeartbeatApp     `json:"apps"`
 }
 
@@ -181,6 +198,14 @@ type HeartbeatTraffic struct {
 	// BaselinePerMin is the average requests per minute in the same UTC hour
 	// over the previous 7 days; nil until 7 days of data exist.
 	BaselinePerMin *float64 `json:"baselinePerMin"`
+}
+
+// HeartbeatPackages is Packages without the names, to keep heartbeats small.
+type HeartbeatPackages struct {
+	CheckedAt      int64 `json:"checkedAt"`
+	Upgradable     int   `json:"upgradable"`
+	Security       int   `json:"security"`
+	RebootRequired bool  `json:"rebootRequired"`
 }
 
 // Event is one entry of POST /v1/events (contracts/events.json).
@@ -238,6 +263,9 @@ func HeartbeatFrom(s Snapshot) Heartbeat {
 		Apps:     make([]HeartbeatApp, 0, len(s.Apps)),
 	}
 	hb.Traffic = s.HeartbeatTraffic
+	if p := s.Packages; p != nil {
+		hb.Packages = &HeartbeatPackages{CheckedAt: p.CheckedAt, Upgradable: p.Upgradable, Security: p.Security, RebootRequired: p.RebootRequired}
+	}
 	if hb.Services == nil {
 		hb.Services = []Service{}
 	}

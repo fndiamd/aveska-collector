@@ -41,6 +41,7 @@ func TestValidateRejects(t *testing.T) {
 		"quiet format":    func(c *Config) { c.Quiet.From = "7:00" },
 		"quiet same":      func(c *Config) { c.Quiet.To = c.Quiet.From },
 		"quiet workspace": func(c *Config) { c.Quiet.WorkspaceIDs = []string{"nope"} },
+		"remind format":   func(c *Config) { c.Remind.At = "24:00" },
 		"ram limit":       func(c *Config) { c.Limits.RAM = 100 },
 		"disk limit":      func(c *Config) { c.Limits.Disk = 5 },
 		"dup workspace":   func(c *Config) { c.Workspaces = append(c.Workspaces, c.Workspaces[0]) },
@@ -142,6 +143,24 @@ func TestTelegramAlwaysDefaultsToTrue(t *testing.T) {
 		}
 		if got := c.TelegramAlways(); got != want {
 			t.Errorf("%s: TelegramAlways = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+func TestDailyReminder(t *testing.T) {
+	for name, tc := range map[string]struct {
+		remind *Remind
+		h, m   int
+		on     bool
+	}{
+		"missing":   {nil, 9, 0, true},
+		"empty":     {&Remind{}, 9, 0, true},
+		"off":       {&Remind{Daily: new(false), At: "08:15"}, 8, 15, false},
+		"only time": {&Remind{At: "21:45"}, 21, 45, true},
+	} {
+		h, m, on := Config{Remind: tc.remind}.DailyReminder()
+		if h != tc.h || m != tc.m || on != tc.on {
+			t.Errorf("%s: %02d:%02d %v", name, h, m, on)
 		}
 	}
 }

@@ -1,0 +1,21 @@
+Reading package lists...
+Building dependency tree...
+Calculating upgrade...
+Inst libc6 [2.36-9+deb12u3] (2.36-9+deb12u15 Debian-Security:12/oldstable-security [amd64])
+Conf libc6 (2.36-9+deb12u15 Debian-Security:12/oldstable-security [amd64])
+Inst base-files [12.4+deb12u1] (12.4+deb12u15 Debian:12.15/oldstable [amd64])
+Conf base-files (12.4+deb12u15 Debian:12.15/oldstable [amd64])
+Inst bash (5.2.15-2+b13 Debian:12.15/oldstable [amd64])
+Conf bash (5.2.15-2+b13 Debian:12.15/oldstable [amd64])
+Inst liblzma5 (5.4.1-1+deb12u2 Debian-Security:12/oldstable-security [amd64])
+Conf liblzma5 (5.4.1-1+deb12u2 Debian-Security:12/oldstable-security [amd64])
+Inst tzdata [2023c-5] (2026f-0+deb12u1 Debian-Security:12/oldstable-security [all])
+Inst libssl3 [3.0.11-1~deb12u1] (3.0.22-1~deb12u2 Debian-Security:12/oldstable-security [amd64])
+Inst openssl [3.0.11-1~deb12u1] (3.0.22-1~deb12u2 Debian-Security:12/oldstable-security [amd64])
+Inst linux-image-6.1.0-61-amd64 (6.1.197-1 Debian-Security:12/oldstable-security [amd64])
+Inst linux-image-amd64 [6.1.52-1] (6.1.197-1 Debian-Security:12/oldstable-security [amd64])
+Conf tzdata (2026f-0+deb12u1 Debian-Security:12/oldstable-security [all])
+Conf libssl3 (3.0.22-1~deb12u2 Debian-Security:12/oldstable-security [amd64])
+Conf openssl (3.0.22-1~deb12u2 Debian-Security:12/oldstable-security [amd64])
+Conf linux-image-6.1.0-61-amd64 (6.1.197-1 Debian-Security:12/oldstable-security [amd64])
+Conf linux-image-amd64 (6.1.197-1 Debian-Security:12/oldstable-security [amd64])

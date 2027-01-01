@@ -13,6 +13,7 @@ import (
 
 	"github.com/fndiamd/aveska-collector/internal/contract"
 	"github.com/fndiamd/aveska-collector/internal/contracttest"
+	"github.com/fndiamd/aveska-collector/internal/packages"
 	"github.com/fndiamd/aveska-collector/internal/procfs"
 	"github.com/fndiamd/aveska-collector/internal/store"
 )
@@ -244,5 +245,36 @@ func TestServeWithSQLite(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+	contracttest.AssertShape(t, b, "snapshot.json")
+}
+
+type fakePackages struct{ waited bool }
+
+func (f *fakePackages) Poll(_ context.Context, st packages.Store, now time.Time) *contract.Packages {
+	lists := now.Unix()
+	return &contract.Packages{Manager: "apt", CheckedAt: now.Unix(), ListsUpdatedAt: &lists, Upgradable: 2, Security: 1, SecurityNames: []string{"openssl"}, RebootPackages: []string{}}
+}
+
+func (f *fakePackages) Wait() { f.waited = true }
+
+func TestPackagesReachSnapshotAndHeartbeat(t *testing.T) {
+	var hb contract.Snapshot
+	src := &fakePackages{}
+	srv := NewServer(Config{
+		Open:      func(context.Context) (Saver, error) { return &fakeStore{}, nil },
+		Log:       quiet,
+		Packages:  src,
+		Heartbeat: func(_ context.Context, s contract.Snapshot) { hb = s },
+	}, NewSampler(fixtureSources(t), quiet))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	srv.Run(ctx)
+	if hb.Packages == nil || hb.Packages.Security != 1 {
+		t.Errorf("heartbeat packages = %+v", hb.Packages)
+	}
+	if !src.waited {
+		t.Error("store closed without waiting for the package check")
+	}
+	b, _ := json.Marshal(srv.Latest())
 	contracttest.AssertShape(t, b, "snapshot.json")
 }

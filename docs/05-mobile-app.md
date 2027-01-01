@@ -61,10 +61,10 @@ Font Figtree dibundel sebagai aset. Pakai gaya desainnya saja; jangan memakai lo
 | Rute | Isi |
 |---|---|
 | `/monitor` | Workspace, tab Semua/Dicek/VPS/App, yang bermasalah di atas |
-| `/server/:id` | Hero, ringkasan masalah, grafik, service, app, akses SSH |
+| `/server/:id` | Hero, ringkasan masalah, grafik, service, pembaruan sistem, app, akses SSH |
 | `/app/:id` | Uptime, SSL, pengecekan, kelompok error, VPS terkait |
 | `/alerts` | Filter workspace, detail, bisukan |
-| `/settings` | Watcher, batas, jam tenang, notifikasi, SSH key, biometrik, pembaruan |
+| `/settings` | Watcher, batas, jam tenang, notifikasi, pengingat harian, SSH key, biometrik, pembaruan |
 
 ### Tambah VPS
 
@@ -136,6 +136,13 @@ Font Figtree dibundel sebagai aset. Pakai gaya desainnya saja; jangan memakai lo
 - **Riwayat app.** Detail app menampilkan uptime dan waktu respons 24 jam, 7 hari, dan 30 hari dari `GET /v1/apps/{id}/history`.
 - **Tanpa watcher.** Semua layar SSH tetap jalan. Alert, riwayat uptime, dan token VPS menampilkan ajakan memasang watcher.
 
+## Pembaruan sistem
+
+- Detail VPS menampilkan jumlah update keamanan dan total, tanda perlu reboot, dan waktu cek terakhir. Ketuk untuk melihat nama paket dan perintah `sudo apt update && sudo apt upgrade` dengan tombol Salin. Aplikasi tidak menjalankan perintah apa pun di server.
+- Daftar paket yang lebih tua dari 7 hari atau belum pernah diambil ditandai dengan saran mengecek `apt-daily.timer`.
+- Kartu VPS di Monitor menampilkan label "Update keamanan" atau "Perlu reboot". Label ini tidak mengubah status kartu.
+- Collector lama tanpa field `packages` menampilkan ajakan memperbarui collector. `packages` yang `null` berarti server tidak memakai apt atau cek pertama belum selesai.
+
 ## Notifikasi
 
 - Minta izin saat pengguna mengaktifkan push, bukan saat pertama dibuka.
@@ -144,6 +151,7 @@ Font Figtree dibundel sebagai aset. Pakai gaya desainnya saja; jangan memakai lo
 - Push mendaftar dengan Firebase Installation ID (`register()` dan `onRegistered`, diaktifkan di `AndroidManifest.xml`), karena token FCM sudah deprecated. ID itu dikirim lewat `PUT /v1/device/push` dan dikirim ulang setiap kali berubah.
 - Konfigurasi Firebase dibaca dari `--dart-define-from-file=firebase.local.json` (file tidak di-commit; dibuat dengan `dart run tool/firebase_env.dart`). APK tanpa nilai itu berjalan tanpa push, dan switch Notifikasi HP menjelaskannya.
 - Switch Telegram di Setelan mengubah `notify.telegram` di konfigurasi watcher: nyala berarti setiap alert juga ke Telegram, mati berarti Telegram hanya saat push tidak sampai.
+- **Pengingat harian** dan **Jam pengingat** di Setelan mengubah `remind` di konfigurasi watcher. Keduanya disembunyikan tanpa watcher.
 - Kirim notifikasi uji memanggil `POST /v1/test-notification`.
 
 ## Tes wajib

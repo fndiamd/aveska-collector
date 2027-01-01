@@ -305,6 +305,7 @@ func TestConfigRevisionConflict(t *testing.T) {
 
 	for name, b := range map[string]string{
 		"not json":   `{`,
+		"bad remind": strings.Replace(string(body), `"at":"09:00"`, `"at":"9.00"`, 1),
 		"bad limits": strings.Replace(string(body), `"disk":85`, `"disk":200`, 1),
 	} {
 		if status, resp := e.do("PUT", "/v1/config", a, b); status != 400 || errCode(resp) != CodeInvalidArgument {

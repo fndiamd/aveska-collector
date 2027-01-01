@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/fndiamd/aveska-collector/internal/config"
+	"github.com/fndiamd/aveska-collector/internal/packages"
 	"github.com/fndiamd/aveska-collector/internal/sshkey"
 	"github.com/fndiamd/aveska-collector/internal/store"
 )
@@ -80,6 +82,7 @@ func (h *Host) Checks(ctx context.Context) []Check {
 	}
 	h.checkWatchers(add)
 	h.checkReaders(add)
+	h.checkPackages(ctx, add)
 	return cs
 }
 
@@ -219,7 +222,7 @@ func (h *Host) checkService(ctx context.Context, add addFunc) {
 // checkUsage reports memory and average CPU of the unit from systemd's
 // accounting, which is how resource use is measured on a VPS.
 func (h *Host) checkUsage(ctx context.Context, add addFunc) {
-	out, err := h.Run(ctx, "systemctl", "show", UnitName, "--property=MainPID,MemoryCurrent,MemoryPeak,CPUUsageNSec,ActiveEnterTimestampMonotonic,NRestarts")
+	out, err := h.Run(ctx, "systemctl", "show", UnitName, "--property=MainPID,ControlGroup,MemoryCurrent,MemoryPeak,CPUUsageNSec,ActiveEnterTimestampMonotonic,NRestarts")
 	if err != nil {
 		return
 	}
@@ -240,6 +243,9 @@ func (h *Host) checkUsage(ctx context.Context, add addFunc) {
 		}
 	}
 	if mem, ok := parseUint(p["MemoryCurrent"]); ok {
+		// File cache is charged to the cgroup but given back on demand; the
+		// package check alone reads more than the target.
+		mem -= min(mem, h.fileCache(p["ControlGroup"]))
 		text := fmt.Sprintf("cgroup %.1f MB", float64(mem)/(1<<20))
 		if peak, ok := parseUint(p["MemoryPeak"]); ok {
 			text += fmt.Sprintf(", puncak %.1f MB", float64(peak)/(1<<20))
@@ -300,6 +306,26 @@ func (h *Host) rss(pid uint64) (uint64, bool) {
 	return 0, false
 }
 
+// fileCache reads how much of a cgroup's memory is file cache, 0 if unknown.
+func (h *Host) fileCache(cgroup string) uint64 {
+	if !strings.HasPrefix(cgroup, "/") {
+		return 0
+	}
+	b, err := os.ReadFile(h.P(filepath.Join("/sys/fs/cgroup", cgroup, "memory.stat")))
+	if err != nil {
+		return 0
+	}
+	var sum uint64
+	for line := range strings.Lines(string(b)) {
+		f := strings.Fields(line)
+		if len(f) == 2 && (f[0] == "active_file" || f[0] == "inactive_file") {
+			v, _ := parseUint(f[1])
+			sum += v
+		}
+	}
+	return sum
+}
+
 func (h *Host) uptime() (time.Duration, bool) {
 	b, err := os.ReadFile(h.P("/proc/uptime"))
 	if err != nil {
@@ -355,4 +381,51 @@ func (h *Host) checkData(ctx context.Context, add addFunc) {
 		return
 	}
 	add(OK, "sampel terakhir %s lalu", age)
+}
+
+// listsOld is the age of the package lists that suggests apt-daily.timer is
+// off, so pending updates would go unnoticed.
+const listsOld = 7 * 24 * time.Hour
+
+// checkPackages reports the last package check and the age of the lists it
+// relies on. Hosts without apt-get have neither.
+func (h *Host) checkPackages(ctx context.Context, add addFunc) {
+	if _, err := os.Stat(h.P("/usr/bin/apt-get")); err != nil {
+		return
+	}
+	now := h.Now()
+	lists := packages.ListsUpdatedAt(h.P(packages.ListsDir))
+	switch {
+	case lists == nil:
+		add(Warn, "daftar paket apt kosong, update tidak terlihat; jalankan: sudo apt update")
+	case now.Sub(time.Unix(*lists, 0)) > listsOld:
+		add(Warn, "daftar paket apt terakhir diperbarui %d hari lalu; cek: systemctl status apt-daily.timer", int(now.Sub(time.Unix(*lists, 0)).Hours()/24))
+	default:
+		add(OK, "daftar paket apt diperbarui %s lalu", now.Sub(time.Unix(*lists, 0)).Truncate(time.Minute))
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	s, err := store.OpenReadOnly(ctx, h.P(store.DefaultPath))
+	if err != nil {
+		return // checkData has reported it
+	}
+	defer s.Close()
+	b, err := s.Packages(ctx)
+	if err != nil {
+		add(Warn, "belum ada hasil cek update paket; cek pertama berjalan 2 menit setelah collector menyala")
+		return
+	}
+	r, err := packages.ParseResult(b)
+	if err != nil {
+		add(Warn, "hasil cek update paket rusak: %v", err)
+		return
+	}
+	age := now.Sub(time.Unix(r.CheckedAt, 0)).Truncate(time.Minute)
+	text := fmt.Sprintf("update paket: %d keamanan, %d total, dicek %s lalu", r.Security, r.Upgradable, age)
+	if age > 2*packages.Every {
+		add(Warn, "%s; belum ada cek baru yang berhasil, lihat: journalctl -u %s", text, UnitName)
+		return
+	}
+	add(OK, "%s", text)
 }

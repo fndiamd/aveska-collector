@@ -14,6 +14,10 @@
   "notify": {
     "telegram": true
   },
+  "remind": {
+    "daily": true,
+    "at": "09:00"
+  },
   "limits": {
     "ram": 90,
     "disk": 80

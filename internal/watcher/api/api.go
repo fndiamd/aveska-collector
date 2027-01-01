@@ -173,6 +173,10 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, CodeInvalidArgument, "Nilai trafik tidak valid")
 		return
 	}
+	if p := hb.Packages; p != nil && (p.CheckedAt <= 0 || p.Upgradable < 0 || p.Upgradable > MaxPackages || p.Security < 0 || p.Security > MaxPackages) {
+		writeError(w, http.StatusBadRequest, CodeInvalidArgument, "Jumlah update paket tidak valid")
+		return
+	}
 	applied, err := h.Store.SaveHeartbeat(r.Context(), id, watchdb.Heartbeat{
 		ReceivedAt: received,
 		SampledAt:  hb.SampledAt,
@@ -196,6 +200,9 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// MaxPackages bounds the update counts of a heartbeat.
+const MaxPackages = 100_000
 
 // MaxEvents bounds one POST /v1/events.
 const MaxEvents = 100

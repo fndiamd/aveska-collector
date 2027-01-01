@@ -603,39 +603,57 @@ const (
 // Apply writes an alert change. A new alert (ID 0) is inserted and its id
 // is returned.
 func (s *Store) Apply(ctx context.Context, c Change) (int64, error) {
-	id := c.Alert.ID
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		a := c.Alert
-		switch {
-		case c.Delete:
-			_, err := tx.ExecContext(ctx, `DELETE FROM alerts WHERE id = ?`, a.ID)
-			return err
-		case a.ID == 0:
-			res, err := tx.ExecContext(ctx,
-				`INSERT INTO alerts (rule, severity, target_type, target_id, subject, status, title, body, pending_since, started_at, resolved_at, notified_at, muted_until)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				a.Rule, a.Severity, a.TargetType, a.TargetID, a.Subject, a.Status, a.Title, a.Body, a.PendingSince, a.StartedAt, a.ResolvedAt, a.NotifiedAt, a.MutedUntil)
-			if err != nil {
-				return err
-			}
-			if id, err = res.LastInsertId(); err != nil {
-				return err
-			}
-		default:
-			_, err := tx.ExecContext(ctx,
-				`UPDATE alerts SET severity = ?, status = ?, title = ?, body = ?, pending_since = ?, started_at = ?, resolved_at = ?, notified_at = ?, muted_until = ?
-				 WHERE id = ?`,
-				a.Severity, a.Status, a.Title, a.Body, a.PendingSince, a.StartedAt, a.ResolvedAt, a.NotifiedAt, a.MutedUntil, a.ID)
-			if err != nil {
-				return err
-			}
-		}
-		if c.Message == "" {
-			return nil
-		}
-		return enqueue(ctx, tx, &id, c.Message, c.Level, c.Telegram, c.Now, c.Push, nil)
+	var id int64
+	err := s.tx(ctx, func(tx *sql.Tx) (err error) {
+		id, err = applyChange(ctx, tx, c)
+		return err
 	})
 	return id, err
+}
+
+// ApplyAll writes several alert changes in one transaction: all or none.
+func (s *Store) ApplyAll(ctx context.Context, changes []Change) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		for _, c := range changes {
+			if _, err := applyChange(ctx, tx, c); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func applyChange(ctx context.Context, tx *sql.Tx, c Change) (int64, error) {
+	a := c.Alert
+	id := a.ID
+	switch {
+	case c.Delete:
+		_, err := tx.ExecContext(ctx, `DELETE FROM alerts WHERE id = ?`, a.ID)
+		return id, err
+	case a.ID == 0:
+		res, err := tx.ExecContext(ctx,
+			`INSERT INTO alerts (rule, severity, target_type, target_id, subject, status, title, body, pending_since, started_at, resolved_at, notified_at, muted_until)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			a.Rule, a.Severity, a.TargetType, a.TargetID, a.Subject, a.Status, a.Title, a.Body, a.PendingSince, a.StartedAt, a.ResolvedAt, a.NotifiedAt, a.MutedUntil)
+		if err != nil {
+			return 0, err
+		}
+		if id, err = res.LastInsertId(); err != nil {
+			return 0, err
+		}
+	default:
+		_, err := tx.ExecContext(ctx,
+			`UPDATE alerts SET severity = ?, status = ?, title = ?, body = ?, pending_since = ?, started_at = ?, resolved_at = ?, notified_at = ?, muted_until = ?
+			 WHERE id = ?`,
+			a.Severity, a.Status, a.Title, a.Body, a.PendingSince, a.StartedAt, a.ResolvedAt, a.NotifiedAt, a.MutedUntil, a.ID)
+		if err != nil {
+			return id, err
+		}
+	}
+	if c.Message == "" {
+		return id, nil
+	}
+	return id, enqueue(ctx, tx, &id, c.Message, c.Level, c.Telegram, c.Now, c.Push, nil)
 }
 
 // enqueue inserts a message and its push deliveries: one per phone with a
