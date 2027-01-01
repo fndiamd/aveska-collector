@@ -134,11 +134,14 @@ func TestHeartbeatRejectsBadTokens(t *testing.T) {
 func TestHeartbeatRejectsBadBodies(t *testing.T) {
 	srv, _, toks, calls := setup(t)
 	for name, body := range map[string]string{
-		"not json":    `{"v":1,`,
-		"version 2":   `{"v":2,"collector":"x","sampledAt":1798109400,"resources":{}}`,
-		"no time":     `{"v":1,"collector":"x","resources":{}}`,
-		"bad percent": `{"v":1,"collector":"x","sampledAt":1798109400,"resources":{"ram":250}}`,
-		"wrong type":  `{"v":1,"collector":"x","sampledAt":"now","resources":{}}`,
+		"not json":         `{"v":1,`,
+		"version 2":        `{"v":2,"collector":"x","sampledAt":1798109400,"resources":{}}`,
+		"no time":          `{"v":1,"collector":"x","resources":{}}`,
+		"bad percent":      `{"v":1,"collector":"x","sampledAt":1798109400,"resources":{"ram":250}}`,
+		"negative updates": `{"v":1,"collector":"x","sampledAt":1798109400,"resources":{},"packages":{"checkedAt":1,"upgradable":0,"security":-1}}`,
+		"huge updates":     `{"v":1,"collector":"x","sampledAt":1798109400,"resources":{},"packages":{"checkedAt":1,"upgradable":100001,"security":0}}`,
+		"no check time":    `{"v":1,"collector":"x","sampledAt":1798109400,"resources":{},"packages":{"upgradable":1,"security":0}}`,
+		"wrong type":       `{"v":1,"collector":"x","sampledAt":"now","resources":{}}`,
 	} {
 		code, msg := post(t, srv.URL, toks["s1"], []byte(body))
 		if code != http.StatusBadRequest || !strings.Contains(msg, `"invalid_argument"`) {

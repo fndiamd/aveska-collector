@@ -76,6 +76,22 @@
       }
     ]
   },
+  "packages": {
+    "manager": "apt",
+    "checkedAt": 1798105800,
+    "listsUpdatedAt": 1798090000,
+    "upgradable": 12,
+    "security": 3,
+    "securityNames": [
+      "libssl3",
+      "linux-image-generic",
+      "openssl"
+    ],
+    "rebootRequired": true,
+    "rebootPackages": [
+      "linux-image-6.8.0-51-generic"
+    ]
+  },
   "apps": [
     {
       "name": "portal-data",

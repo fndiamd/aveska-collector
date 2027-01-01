@@ -70,6 +70,16 @@ func TestHeartbeatMatchesContract(t *testing.T) {
 	contracttest.AssertShape(t, b, "heartbeat.json")
 }
 
+func TestHeartbeatPackagesHaveNoNames(t *testing.T) {
+	b, _ := json.Marshal(sampleHeartbeat(t).Packages)
+	if want := `{"checkedAt":1798105800,"upgradable":12,"security":3,"rebootRequired":true}`; string(b) != want {
+		t.Errorf("packages = %s, want %s", b, want)
+	}
+	if b, _ := json.Marshal(contract.HeartbeatFrom(contract.Snapshot{V: 1})); !bytes.Contains(b, []byte(`"packages":null`)) {
+		t.Errorf("unknown packages must be null, got %s", b)
+	}
+}
+
 func TestHeartbeatFromEmptySnapshot(t *testing.T) {
 	b, _ := json.Marshal(contract.HeartbeatFrom(contract.Snapshot{V: 1}))
 	if !bytes.Contains(b, []byte(`"services":[]`)) || !bytes.Contains(b, []byte(`"apps":[]`)) {

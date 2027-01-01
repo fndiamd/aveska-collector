@@ -27,6 +27,30 @@ type Config struct {
 	Apps       []App       `json:"apps"`
 	// Notify is optional; a configuration saved before Tahap 8 has none.
 	Notify *Notify `json:"notify,omitempty"`
+	// Remind is optional; a configuration saved before Tahap 12 has none.
+	Remind *Remind `json:"remind,omitempty"`
+}
+
+// Remind sets the daily reminder of warnings that are still active. Missing
+// fields mean the defaults.
+type Remind struct {
+	Daily *bool `json:"daily,omitempty"`
+	// At is "HH:MM" in Timezone.
+	At string `json:"at,omitempty"`
+}
+
+// DailyReminder returns the reminder time and whether reminders are on.
+func (c Config) DailyReminder() (hour, minute int, on bool) {
+	at := DefaultRemindAt
+	on = true
+	if c.Remind != nil {
+		if c.Remind.At != "" {
+			at = c.Remind.At
+		}
+		on = c.Remind.Daily == nil || *c.Remind.Daily
+	}
+	m, ok := minutes(at)
+	return m / 60, m % 60, on && ok
 }
 
 // Notify chooses how alerts reach the owner.
@@ -89,6 +113,8 @@ type App struct {
 const (
 	DefaultRAM  = 90
 	DefaultDisk = 80
+	// DefaultRemindAt is when active warnings are repeated each day.
+	DefaultRemindAt = "09:00"
 	// MaxItems bounds each list.
 	MaxItems = 500
 )
@@ -104,6 +130,7 @@ func Default(timezone string) Config {
 		Servers:    []Server{},
 		Apps:       []App{},
 		Notify:     &Notify{Telegram: new(true)},
+		Remind:     &Remind{Daily: new(true), At: DefaultRemindAt},
 	}
 }
 
@@ -144,6 +171,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Quiet.From == c.Quiet.To {
 		return errors.New("jam tenang mulai dan selesai tidak boleh sama")
+	}
+	if c.Remind != nil && c.Remind.At != "" && !clockPattern.MatchString(c.Remind.At) {
+		return errors.New("jam pengingat harus berbentuk HH:MM")
 	}
 	for _, v := range []float64{c.Limits.RAM, c.Limits.Disk} {
 		if v < 10 || v > 99 {

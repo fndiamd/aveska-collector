@@ -116,6 +116,7 @@ Setiap pesan alert diantrekan untuk setiap HP yang sudah mengirim token lewat `P
 
 - Semua transisi alert dengan jam palsu, tanpa `sleep`.
 - Jam tenang melewati tengah malam dan zona waktu Asia/Jakarta.
+- Warning yang aktif 2 hari menghasilkan 2 pengingat harian; restart, mute, dan jam tenang tidak menggandakannya.
 - Watcher restart tidak menandai semua VPS mati atau mengirim ulang alert lama.
 - Heartbeat terlambat, dobel, dan jam VPS yang tidak tepat. Waktu terima watcher yang dipakai untuk menilai mati.
 - Token VPS A tidak bisa mengirim data untuk VPS B. Token HP yang dicabut langsung ditolak.

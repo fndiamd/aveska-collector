@@ -359,6 +359,9 @@ func TestSSLExpiring(t *testing.T) {
 	h.checkResult("a1", at(9))
 	h.fail("a1") // no certificate read: no change
 	h.expect()
+	if a := h.activeOn(RuleSSLExpiring, TargetApp, "a1", ""); a.Title != "Sertifikat SSL Portal data habis dalam 9 hari" {
+		t.Errorf("title = %q, want the days left now", a.Title)
+	}
 	h.checkResult("a1", at(89))
 	h.expect("[PULIH] Sertifikat SSL Portal data sudah diperbarui")
 }

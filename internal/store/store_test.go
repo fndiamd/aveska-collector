@@ -188,3 +188,19 @@ func TestLockedDatabaseReturnsError(t *testing.T) {
 		t.Errorf("Save after unlock: %v", err)
 	}
 }
+
+func TestPackagesRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	if _, err := s.Packages(ctx); !errors.Is(err, ErrNoData) {
+		t.Fatalf("err = %v, want ErrNoData", err)
+	}
+	for i, body := range []string{`{"security":1}`, `{"security":0}`} {
+		if err := s.SavePackages(ctx, int64(i), []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := s.Packages(ctx); err != nil || string(b) != body {
+			t.Errorf("packages = %s, err = %v", b, err)
+		}
+	}
+}

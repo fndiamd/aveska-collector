@@ -28,6 +28,12 @@
     "errors5xx5m": 3,
     "baselinePerMin": 180.5
   },
+  "packages": {
+    "checkedAt": 1798105800,
+    "upgradable": 12,
+    "security": 3,
+    "rebootRequired": true
+  },
   "apps": [
     {
       "name": "portal-data",

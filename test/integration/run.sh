@@ -228,6 +228,27 @@ grep -q '\[OK\] login SSH (journald) terbaca' "$WORK/doctor2.txt" || fail "docto
 grep -q '\[OK\] log app terbaca' "$WORK/doctor2.txt" || fail "doctor does not see the app log"
 pass "laravel errors are grouped, redacted, and served by the errors query"
 
+echo "# package updates"
+# The image has no package lists. Fetch them as root, as apt-daily does, and
+# compare the collector's count, made inside its sandbox, with root's.
+c apt-get update -qq
+c sh -c 'echo "*** System restart required ***" >/run/reboot-required; echo linux-image-6.8.0-51-generic >/run/reboot-required.pkgs'
+want=$(c sh -c 'LC_ALL=C apt-get -s dist-upgrade | grep -c "^Inst "' || true)
+lists=$(c stat -c %Y /var/lib/apt/lists)
+for _ in $(seq 120); do
+	hp snapshot >"$WORK/pkg.json" 2>/dev/null || true
+	jq -e --argjson l "$lists" '.packages.checkedAt >= $l' "$WORK/pkg.json" >/dev/null 2>&1 && break
+	sleep 2
+done
+jq -e --argjson n "$want" --argjson l "$lists" '.packages | .manager == "apt" and .checkedAt >= $l and .listsUpdatedAt >= $l and .upgradable == $n
+	and .rebootRequired and .rebootPackages == ["linux-image-6.8.0-51-generic"]' "$WORK/pkg.json" >/dev/null \
+	|| fail "packages (root sees $want updates): $(jq -c .packages "$WORK/pkg.json")"
+c $BIN doctor | tee "$WORK/doctor3.txt"
+grep -q "\[OK\] update paket: .* $want total" "$WORK/doctor3.txt" || fail "doctor does not see the package check"
+if c journalctl -u aveska --no-pager | grep -q 'package check failed'; then fail "package check failed in the sandbox"; fi
+c rm /run/reboot-required /run/reboot-required.pkgs
+pass "apt simulation works in the unit's sandbox and matches root ($want updates)"
+
 echo "# restart after kill -9 and after reboot"
 pid1=$(c systemctl show -p MainPID --value aveska)
 c kill -9 "$pid1"

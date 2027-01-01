@@ -15,6 +15,9 @@ Kerjakan berurutan, satu tahap per sesi Claude Code. Tahap 5 boleh dikerjakan le
 | 8 | Aplikasi terhubung ke watcher dan push |
 | 9 | Deteksi login, error Laravel, dan lonjakan trafik |
 | 10 | Rilis dan uji lapangan |
+| 11 | Laporan update paket dan tanda reboot |
+| 12 | Pengingat harian untuk warning yang belum pulih |
+| 13 | Grafik interaktif |
 
 Langkah yang hanya bisa dilakukan pemilik (server sungguhan, akun, HP) dikumpulkan di `08-tugas-pemilik.md` dan diuji sekaligus di akhir. Tahap yang kriterianya butuh langkah itu tetap dianggap selesai dari sisi kode; centangnya menunggu uji akhir.
 
@@ -218,6 +221,38 @@ tangan. Buat daftar uji lapangan. Jangan memasang apa pun di server client.
 - [x] Pembaruan binary mempertahankan data dan konfigurasi (`test/integration/upgrade.sh` di CI: collector v0.2.0 ke build baru, dan watcher; uji di VPS sungguhan ada di `08-tugas-pemilik.md`)
 - [ ] Keystore APK dicadangkan di tempat aman
 - [ ] Baru setelah itu dipasang di server client, dengan izin
+
+## Tahap 11: Laporan update paket
+
+```
+Kerjakan Tahap 11: collector melaporkan update paket dan tanda reboot di
+Debian dan Ubuntu lewat simulasi apt tanpa memasang apa pun, watcher memberi
+alert update keamanan dan perlu reboot, dan aplikasi menampilkannya.
+```
+
+- [x] Jumlah update dan update keamanan dihitung benar dari keluaran `apt-get` Ubuntu 24.04 dan Debian 12 (fixture di `internal/packages/testdata`)
+- [x] `apt-get` yang hilang, gagal, atau macet tidak menahan sampel, dan hasil lama bertahan setelah restart (`internal/packages`)
+- [ ] Simulasi apt jalan di dalam unit systemd asli dan jumlahnya sama dengan hitungan root (`test/integration/run.sh`, menunggu CI)
+- [x] Alert update keamanan dan perlu reboot muncul sekali, judulnya ikut jumlah terbaru, dan pulih sendiri (`internal/watcher/alerting/packages_test.go`)
+- [x] Aplikasi membedakan collector lama, server tanpa data, dan daftar paket yang basi
+- [ ] Dicoba di VPS sendiri (`08-tugas-pemilik.md`)
+
+## Tahap 12: Pengingat harian
+
+```
+Kerjakan Tahap 12: warning yang belum pulih diingatkan sekali sehari dalam
+satu pesan, dengan jam yang bisa diatur dari aplikasi.
+```
+
+- [x] Warning yang aktif 2 hari menghasilkan tepat 2 pengingat, lalu satu pesan pulih (`internal/watcher/alerting/daily_test.go`)
+- [x] Restart watcher, mute, dan jam tenang tidak menggandakan atau menghilangkan pengingat
+- [x] Konfigurasi lama tanpa `remind` memakai nilai bawaan, dan jam yang salah ditolak
+- [x] Setelan di aplikasi tersinkron ke watcher dan disembunyikan tanpa watcher
+- [ ] Dicoba dengan watcher sendiri (`08-tugas-pemilik.md`)
+
+## Tahap 13: Grafik interaktif
+
+Belum dikerjakan. Rinciannya ditulis saat tahap ini dimulai.
 
 ## Ditunda
 
